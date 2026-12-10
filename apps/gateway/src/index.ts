@@ -8,6 +8,7 @@ import { handleGeminiModelRoute, handleGeminiModels, parseGeminiPath } from "./r
 import { agentCard, handleA2a, handleMcp } from "./routes/mcp";
 import { probeAccounts, probesEnabled } from "./probes";
 import { budgetPolicy, checkBudgetAlerts, todaySpend } from "./budget";
+import { publicStats } from "./services/stats";
 import type { Env, RequestContext } from "./env";
 import { Coordinator } from "./coordinator";
 
@@ -67,6 +68,10 @@ export default {
             time: new Date().toISOString(),
           }),
         );
+      }
+
+      if (url.pathname === "/api/stats" && request.method === "GET") {
+        return securityHeaders(json(await publicStats(env), 200, { "cache-control": "public, max-age=60" }));
       }
 
       if (url.pathname === "/.well-known/agent-card.json" && request.method === "GET") {

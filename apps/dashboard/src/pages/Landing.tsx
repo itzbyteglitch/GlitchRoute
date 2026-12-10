@@ -275,8 +275,28 @@ function ScrollProgress() {
   return <div className="scroll-progress" style={{ transform: `scaleX(${progress})` }} aria-hidden="true" />;
 }
 
+interface LiveStats {
+  providers: number;
+  models: number;
+  strategies: number;
+}
+
 export default function Landing({ children }: { children: ReactNode }) {
   const marquee = useMemo(() => [...PROVIDERS, ...PROVIDERS], []);
+  const [stats, setStats] = useState<LiveStats | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    fetch("/api/stats")
+      .then((response) => (response.ok ? (response.json() as Promise<LiveStats>) : null))
+      .then((data) => {
+        if (!cancelled && data && typeof data.models === "number") setStats(data);
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   useEffect(() => {
     const previous = document.title;
@@ -342,15 +362,17 @@ export default function Landing({ children }: { children: ReactNode }) {
             <dl className="hero-stats">
               <div>
                 <dt>Providers</dt>
-                <dd><Counter to={50} suffix="+" /></dd>
+                <dd>
+                  <Counter to={stats ? stats.providers : 50} suffix={stats ? "" : "+"} />
+                </dd>
               </div>
               <div>
                 <dt>Models</dt>
-                <dd><Counter to={436} /></dd>
+                <dd><Counter to={stats?.models || 436} /></dd>
               </div>
               <div>
                 <dt>Strategies</dt>
-                <dd><Counter to={13} /></dd>
+                <dd><Counter to={stats?.strategies || 13} /></dd>
               </div>
               <div>
                 <dt>Cold starts</dt>

@@ -1,0 +1,14 @@
+{
+  "name": "@glitchroute/gateway",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "main": "./src/index.ts",
+  "dependencies": {
+    "@glitchroute/core": "workspace:*",
+    "@glitchroute/protocols": "workspace:*",
+    "@glitchroute/providers": "workspace:*",
+    "@glitchroute/shared": "workspace:*",
+    "@glitchroute/storage": "workspace:*"
+  }
+}

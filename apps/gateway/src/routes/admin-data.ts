@@ -1,0 +1,97 @@
+import { GatewayError, asObject, optionalNumber } from "@glitchroute/shared";
+import {
+  allSettings,
+  analytics,
+  exportBundle,
+  listAudit,
+  listHealth,
+  listLogs,
+  overview,
+  pruneTelemetry,
+  recordAudit,
+} from "@glitchroute/storage";
+import { requireAdmin } from "../auth/admin";
+import type { Env, RequestContext } from "../env";
+import { json, readJson } from "../http";
+
+export async function handleDataRoutes(
+  env: Env,
+  ctx: RequestContext,
+  path: string,
+): Promise<Response | null> {
+  const method = ctx.request.method;
+
+  if (path === "/admin/api/overview" && method === "GET") {
+    await requireAdmin(env, ctx.request);
+    const [summary, health] = await Promise.all([overview(env.DB), listHealth(env.DB)]);
+    return json({ ...summary, health });
+  }
+
+  if (path === "/admin/api/analytics" && method === "GET") {
+    await requireAdmin(env, ctx.request);
+    const days = Number(ctx.url.searchParams.get("days") ?? 14);
+    return json(await analytics(env.DB, Number.isFinite(days) ? Math.min(Math.max(days, 1), 90) : 14));
+  }
+
+  if (path === "/admin/api/logs" && method === "GET") {
+    await requireAdmin(env, ctx.request);
+    const limit = Number(ctx.url.searchParams.get("limit") ?? 100);
+    const status = ctx.url.searchParams.get("status");
+    const providerId = ctx.url.searchParams.get("providerId");
+    const logs = await listLogs(env.DB, Number.isFinite(limit) ? limit : 100, {
+      status: status ? Number(status) : undefined,
+      providerId: providerId ?? undefined,
+    });
+    return json({ logs });
+  }
+
+  if (path === "/admin/api/audit" && method === "GET") {
+    await requireAdmin(env, ctx.request);
+    const limit = Number(ctx.url.searchParams.get("limit") ?? 100);
+    return json({ audit: await listAudit(env.DB, Number.isFinite(limit) ? limit : 100) });
+  }
+
+  if (path === "/admin/api/health" && method === "GET") {
+    await requireAdmin(env, ctx.request);
+    return json({ health: await listHealth(env.DB) });
+  }
+
+  if (path === "/admin/api/backup/export" && method === "GET") {
+    const admin = await requireAdmin(env, ctx.request);
+    const bundle = await exportBundle(env.DB);
+    await recordAudit(env.DB, { actor: admin.email, action: "backup.exported" });
+    return new Response(JSON.stringify(bundle, null, 2), {
+      status: 200,
+      headers: {
+        "content-type": "application/json; charset=utf-8",
+        "content-disposition": `attachment; filename="glitchroute-export-${new Date().toISOString().slice(0, 10)}.json"`,
+        "cache-control": "no-store",
+      },
+    });
+  }
+
+  if (path === "/admin/api/maintenance/prune" && method === "POST") {
+    const admin = await requireAdmin(env, ctx.request);
+    const settings = await allSettings(env.DB);
+    const body = asObject(await readJson(ctx.request).catch(() => ({})));
+    const usageDays =
+      optionalNumber(body.usageRetentionDays, "usageRetentionDays", 1, 3650) ??
+      Number(settings["retention.usage_days"] ?? 30);
+    const logDays =
+      optionalNumber(body.logRetentionDays, "logRetentionDays", 1, 3650) ??
+      Number(settings["retention.log_days"] ?? 14);
+    await pruneTelemetry(env.DB, usageDays, logDays);
+    await recordAudit(env.DB, {
+      actor: admin.email,
+      action: "maintenance.pruned",
+      detail: { usageDays, logDays },
+    });
+    return json({ ok: true, usageDays, logDays });
+  }
+
+  return null;
+}
+
+export function unknownAdminRoute(path: string) {
+  return GatewayError.notFound(`Unknown admin endpoint: ${path}`);
+}

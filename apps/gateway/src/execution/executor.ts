@@ -1,0 +1,345 @@
+import {
+  GatewayError,
+  normalizeStrategy,
+  type CanonicalRequest,
+  type CanonicalResponse,
+  type CanonicalUsage,
+  type Protocol,
+} from "@glitchroute/shared";
+import {
+  backoffDelay,
+  cooldownFor,
+  parseRetryAfter,
+  resolveRoute,
+  selectCandidate,
+  shouldRetry,
+  type ResolvedRoute,
+} from "@glitchroute/core";
+import {
+  estimateTokens,
+  toAnthropicResponse,
+  toGeminiResponse,
+  toOpenAiResponse,
+} from "@glitchroute/protocols";
+import { buildUpstreamRequest, parseUpstreamResponse, upstreamError } from "@glitchroute/providers";
+import {
+  bool,
+  getAccount,
+  getProvider,
+  listRoutingPolicies,
+  loadRoutingInput,
+  markAccountFailure,
+  markAccountUsed,
+  recordLog,
+  recordUsage,
+  touchApiKey,
+  upsertHealth,
+} from "@glitchroute/storage";
+import { getCooldown, nextCounter, setCooldown } from "../coordination";
+import type { Env, RequestContext } from "../env";
+import type { ClientIdentity } from "../auth/client";
+import { credentialForAccount, definitionForProvider } from "../services/providers";
+import { streamingResponse } from "./streaming";
+
+export interface CompletionInput {
+  env: Env;
+  ctx: RequestContext;
+  canonical: CanonicalRequest;
+  clientProtocol: Protocol;
+  identity: ClientIdentity;
+}
+
+interface AttemptRecord {
+  providerId: string;
+  accountId: string;
+  status: number;
+  error?: string;
+}
+
+const DEFAULT_STRATEGY_KEY = "routing.default_strategy";
+
+async function loadRoute(env: Env, requestedModel: string): Promise<ResolvedRoute> {
+  const snapshot = await loadRoutingInput(env.DB);
+  const setting = await env.DB.prepare("SELECT value FROM system_settings WHERE key = ?")
+    .bind(DEFAULT_STRATEGY_KEY)
+    .first<{ value: string }>();
+  const policies = await listRoutingPolicies(env.DB);
+  const modelStrategies: Record<string, ReturnType<typeof normalizeStrategy>> = {};
+  for (const policy of policies) {
+    if (policy.scope === "model" && bool(policy.enabled)) {
+      modelStrategies[policy.target] = normalizeStrategy(policy.strategy);
+    }
+  }
+  return resolveRoute({
+    ...snapshot,
+    requestedModel,
+    defaultStrategy: normalizeStrategy(setting?.value ?? "auto"),
+    modelStrategies,
+  });
+}
+
+export function estimateCost(
+  candidate: { inputCostPerMTok: number; outputCostPerMTok: number },
+  usage: CanonicalUsage,
+): number {
+  return (
+    (usage.promptTokens / 1_000_000) * candidate.inputCostPerMTok +
+    (usage.completionTokens / 1_000_000) * candidate.outputCostPerMTok
+  );
+}
+
+export function serialize(
+  protocol: Protocol,
+  response: CanonicalResponse,
+  requestedModel: string,
+) {
+  if (protocol === "anthropic") return toAnthropicResponse(response, requestedModel);
+  if (protocol === "gemini") return toGeminiResponse(response);
+  return toOpenAiResponse(response, requestedModel);
+}
+
+export async function runCompletion(input: CompletionInput): Promise<Response> {
+  const { env, ctx, canonical, clientProtocol, identity } = input;
+  const started = Date.now();
+  const requestedModel = canonical.model || "auto";
+  const estimatedPromptTokens = estimateTokens(canonical);
+
+  const route = await loadRoute(env, requestedModel);
+  if (route.candidates.length === 0) {
+    throw GatewayError.routing(
+      "No provider is configured for this request. Add a provider and account in the dashboard.",
+    );
+  }
+
+  const counter = await nextCounter(env, `strategy:${route.strategy}:${requestedModel}`);
+  const excluded: string[] = [];
+  const attempts: AttemptRecord[] = [];
+  let lastError: GatewayError | null = null;
+  const maxAttempts = Math.min(4, route.candidates.length + 1);
+
+  for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+    const selection = selectCandidate(route.candidates, {
+      strategy: route.strategy,
+      requestedModel,
+      stream: canonical.stream,
+      requirements: canonical.requirements,
+      random: Math.random,
+      counters: { [`${route.strategy}:${requestedModel}`]: counter },
+      excluded,
+      estimatedPromptTokens,
+    });
+    if (!selection.candidate) {
+      lastError = GatewayError.routing(selection.reason, { attempts });
+      break;
+    }
+    const candidate = selection.candidate;
+    const providerRow = await getProvider(env.DB, candidate.providerId);
+    const accountRow = await getAccount(env.DB, candidate.accountId);
+    if (!providerRow || !accountRow) {
+      excluded.push(candidate.accountId);
+      continue;
+    }
+
+    const cooldownUntil = await getCooldown(env, candidate.providerId, candidate.accountId);
+    if (cooldownUntil > Date.now()) {
+      excluded.push(candidate.accountId);
+      continue;
+    }
+
+    const attemptStarted = Date.now();
+    try {
+      const credential = await credentialForAccount(env, providerRow, accountRow);
+      const definition = definitionForProvider(providerRow);
+      const upstream = buildUpstreamRequest(definition, candidate, credential, canonical);
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort("provider timeout"), providerRow.timeout_ms);
+      let response: Response;
+      try {
+        response = await fetch(upstream.url, { ...upstream.init, signal: controller.signal });
+      } finally {
+        clearTimeout(timer);
+      }
+
+      if (!response.ok) {
+        const text = await response.text().catch(() => "");
+        const error = upstreamError(
+          text.slice(0, 500) || `Provider returned ${response.status}`,
+          response.status,
+        );
+        attempts.push({
+          providerId: candidate.providerId,
+          accountId: candidate.accountId,
+          status: response.status,
+          error: error.message,
+        });
+        lastError = error;
+        const cooldownMs = cooldownFor((accountRow.backoff_level ?? 0) + 1);
+        await Promise.all([
+          markAccountFailure(env.DB, candidate.accountId, Date.now() + cooldownMs),
+          setCooldown(env, candidate.providerId, candidate.accountId, cooldownMs),
+          upsertHealth(env.DB, {
+            providerId: candidate.providerId,
+            accountId: candidate.accountId,
+            ok: false,
+            latencyMs: Date.now() - attemptStarted,
+          }),
+        ]);
+        if (!shouldRetry({ status: response.status }, attempt, maxAttempts)) break;
+        excluded.push(candidate.accountId);
+        await new Promise((resolve) =>
+          setTimeout(
+            resolve,
+            backoffDelay(attempt, parseRetryAfter(response.headers.get("retry-after"))),
+          ),
+        );
+        continue;
+      }
+
+      if (canonical.stream) {
+        return streamingResponse({
+          env,
+          ctx,
+          upstream: response,
+          candidate,
+          protocol: clientProtocol,
+          upstreamProtocol: candidate.protocol,
+          requestedModel,
+          identity,
+          started,
+          attempts: attempts.length + 1,
+          cost: (usage) => estimateCost(candidate, usage),
+        });
+      }
+
+      const json = await response.json();
+      const parsed = parseUpstreamResponse(candidate, json, requestedModel);
+      const latency = Date.now() - started;
+      await markAccountUsed(env.DB, candidate.accountId, Date.now() - attemptStarted);
+      await upsertHealth(env.DB, {
+        providerId: candidate.providerId,
+        accountId: candidate.accountId,
+        ok: true,
+        latencyMs: Date.now() - attemptStarted,
+      });
+      ctx.waitUntil(
+        Promise.all([
+          recordUsage(env.DB, {
+            requestId: ctx.requestId,
+            keyId: identity.key.id,
+            providerId: candidate.providerId,
+            accountId: candidate.accountId,
+            model: requestedModel,
+            status: 200,
+            latencyMs: latency,
+            promptTokens: parsed.usage.promptTokens,
+            completionTokens: parsed.usage.completionTokens,
+            costUsd: estimateCost(candidate, parsed.usage),
+            errorCategory: null,
+          }),
+          recordLog(env.DB, {
+            requestId: ctx.requestId,
+            keyId: identity.key.id,
+            model: requestedModel,
+            resolvedModel: candidate.upstreamModel,
+            providerId: candidate.providerId,
+            accountId: candidate.accountId,
+            protocol: clientProtocol,
+            stream: false,
+            status: 200,
+            latencyMs: latency,
+            attempts: attempts.length + 1,
+            fallbackFrom: attempts[0]?.providerId ?? null,
+            errorCategory: null,
+            message: route.aliasNote ?? null,
+          }),
+          touchApiKey(env.DB, identity.key.id),
+        ]).then(() => undefined),
+      );
+      return new Response(JSON.stringify(serialize(clientProtocol, parsed, requestedModel)), {
+        status: 200,
+        headers: {
+          "content-type": "application/json; charset=utf-8",
+          "x-request-id": ctx.requestId,
+          "x-glitchroute-provider": candidate.providerId,
+          "x-glitchroute-model": candidate.upstreamModel,
+          "x-glitchroute-strategy": route.strategy,
+          "access-control-allow-origin": "*",
+        },
+      });
+    } catch (error) {
+      const gatewayError =
+        error instanceof GatewayError
+          ? error
+          : new GatewayError("provider_error", errorMessage(error));
+      attempts.push({
+        providerId: candidate.providerId,
+        accountId: candidate.accountId,
+        status: gatewayError.status,
+        error: gatewayError.message,
+      });
+      lastError = gatewayError;
+      const cooldownMs = cooldownFor((accountRow.backoff_level ?? 0) + 1);
+      await Promise.all([
+        markAccountFailure(env.DB, candidate.accountId, Date.now() + cooldownMs),
+        setCooldown(env, candidate.providerId, candidate.accountId, cooldownMs),
+      ]);
+      if (
+        !shouldRetry(
+          { status: gatewayError.status, retryable: gatewayError.retryable },
+          attempt,
+          maxAttempts,
+        )
+      ) {
+        break;
+      }
+      excluded.push(candidate.accountId);
+    }
+  }
+
+  const finalError =
+    lastError ?? GatewayError.routing("No eligible provider account could serve this request");
+  ctx.waitUntil(
+    Promise.all([
+      recordUsage(env.DB, {
+        requestId: ctx.requestId,
+        keyId: identity.key.id,
+        providerId: attempts[0]?.providerId ?? null,
+        accountId: attempts[0]?.accountId ?? null,
+        model: requestedModel,
+        status: finalError.status,
+        latencyMs: Date.now() - started,
+        promptTokens: 0,
+        completionTokens: 0,
+        costUsd: 0,
+        errorCategory: finalError.category,
+      }),
+      recordLog(env.DB, {
+        requestId: ctx.requestId,
+        keyId: identity.key.id,
+        model: requestedModel,
+        resolvedModel: route.candidates[0]?.upstreamModel ?? null,
+        providerId: attempts[0]?.providerId ?? null,
+        accountId: attempts[0]?.accountId ?? null,
+        protocol: clientProtocol,
+        stream: canonical.stream,
+        status: finalError.status,
+        latencyMs: Date.now() - started,
+        attempts: attempts.length,
+        fallbackFrom: attempts[0]?.providerId ?? null,
+        errorCategory: finalError.category,
+        message: finalError.message,
+      }),
+    ]).then(() => undefined),
+  );
+  throw finalError;
+}
+
+function errorMessage(error: unknown): string {
+  if (error instanceof Error) {
+    if (error.name === "AbortError" || error.message.includes("timeout")) {
+      return "Provider request timed out";
+    }
+    return error.message;
+  }
+  return "Provider request failed";
+}

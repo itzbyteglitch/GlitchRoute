@@ -1,0 +1,22 @@
+{
+  "extends": "./tsconfig.base.json",
+  "compilerOptions": {
+    "noEmit": true,
+    "jsx": "react-jsx",
+    "baseUrl": ".",
+    "paths": {
+      "@glitchroute/shared": ["packages/shared/src/index.ts"],
+      "@glitchroute/core": ["packages/core/src/index.ts"],
+      "@glitchroute/protocols": ["packages/protocols/src/index.ts"],
+      "@glitchroute/providers": ["packages/providers/src/index.ts"],
+      "@glitchroute/storage": ["packages/storage/src/index.ts"]
+    }
+  },
+  "include": [
+    "packages/*/src/**/*.ts",
+    "apps/gateway/src/**/*.ts",
+    "apps/dashboard/src/**/*.ts",
+    "apps/dashboard/src/**/*.tsx",
+    "tests/**/*.ts"
+  ]
+}

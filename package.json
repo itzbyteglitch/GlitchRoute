@@ -1,0 +1,31 @@
+{
+  "name": "glitchroute",
+  "private": true,
+  "version": "1.0.0",
+  "description": "GlitchRoute — Cloudflare-native AI gateway and intelligent model router",
+  "type": "module",
+  "packageManager": "pnpm@10.34.9",
+  "scripts": {
+    "dev": "pnpm --filter @glitchroute/dashboard dev",
+    "dev:worker": "wrangler dev",
+    "build": "pnpm --filter @glitchroute/dashboard build",
+    "build:worker": "wrangler deploy --dry-run --outdir=dist-worker",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "lint": "eslint . --max-warnings=0",
+    "db:migrate:local": "wrangler d1 migrations apply glitchroute --local",
+    "db:migrate:remote": "wrangler d1 migrations apply glitchroute --remote",
+    "cf:types": "wrangler types",
+    "deploy": "pnpm build && wrangler deploy"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "^4.20250109.0",
+    "@types/node": "^22.10.5",
+    "eslint": "^9.18.0",
+    "typescript": "^5.7.3",
+    "typescript-eslint": "^8.20.0",
+    "vitest": "^2.1.8",
+    "wrangler": "^4.0.0"
+  }
+}

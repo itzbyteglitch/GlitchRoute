@@ -12,6 +12,7 @@ import {
 import { requireAdmin } from "../auth/admin";
 import type { Env, RequestContext } from "../env";
 import { json } from "../http";
+import { BRIDGE_FEATURES } from "./mcp";
 
 type Status = "pass" | "partial" | "gap";
 
@@ -69,8 +70,21 @@ export async function handleCriticRoutes(
   const healthyAccounts = enabledAccounts.filter(
     (account) => account.healthy && (account.cooldown_until == null || account.cooldown_until <= Date.now()),
   );
-  const withCredentials = accounts.filter((account) => account.credential_id);
+  const providerAuth = new Map(providers.map((provider) => [provider.id, provider.auth_kind]));
+  // Keyless providers (Workers AI through the binding, public free tiers) need no stored credential,
+  // so custody is only measured against the accounts that actually require one.
+  const credentialAccounts = accounts.filter(
+    (account) => providerAuth.get(account.provider_id) !== "none",
+  );
+  const withCredentials = credentialAccounts.filter((account) => account.credential_id);
+  const keylessAccounts = accounts.length - credentialAccounts.length;
   const providersWithAccounts = new Set(enabledAccounts.map((account) => account.provider_id));
+  const guardrailMode = settings["guardrails.mode"] ?? "off";
+  const dailyBudget = Number(settings["budget.daily_usd"] ?? 0);
+  const budgetHardStop = settings["budget.hard_stop"] === "true";
+  const budgetWebhook = Boolean(settings["budget.alert_webhook"]);
+  const probesOn = settings["health.probes_enabled"] !== "false";
+  const semanticOn = settings["routing.semantic"] !== "false" && Boolean(env.AI);
   const capsOf = (raw: string) => JSON.parse(raw || "{}") as Record<string, boolean>;
   const toolModels = models.filter((model) => capsOf(model.capabilities).tools);
   const visionModels = models.filter((model) => capsOf(model.capabilities).vision);
@@ -108,10 +122,18 @@ export async function handleCriticRoutes(
     {
       id: "credentials",
       name: "Credential custody",
-      status: withCredentials.length === accounts.length && accounts.length > 0 ? "pass" : "partial",
-      detail: `${withCredentials.length}/${accounts.length || 0} accounts bound to an encrypted credential${
-        env.ENCRYPTION_KEY ? "" : " — ENCRYPTION_KEY is not set on this deployment"
-      }.`,
+      status:
+        credentialAccounts.length === 0
+          ? "pass"
+          : withCredentials.length === credentialAccounts.length
+            ? "pass"
+            : "partial",
+      detail:
+        credentialAccounts.length === 0
+          ? `All ${accounts.length} account(s) are keyless, so no credential is stored at all.`
+          : `${withCredentials.length}/${credentialAccounts.length} credentialed account(s) bound to an encrypted secret${
+              keylessAccounts > 0 ? `; ${keylessAccounts} keyless account(s) need none` : ""
+            }${env.ENCRYPTION_KEY ? "" : " — ENCRYPTION_KEY is not set on this deployment"}.`,
       weight: 10,
     },
     {
@@ -195,40 +217,53 @@ export async function handleCriticRoutes(
       id: "probes",
       name: "Active health probes",
       why: "Passive failure detection only learns about a dead key when a real request pays for it. A cheap synthetic probe keeps the pool honest.",
-      status: "gap",
-      evidence: "Health is inferred from live traffic only.",
+      status: probesOn ? "pass" : "partial",
+      evidence: probesOn
+        ? `Every five minutes each of the ${enabledAccounts.length} enabled account(s) gets a credential-checked GET on its model list; 401/403 responses cool the account for ten minutes.`
+        : "Probes are switched off, so health is inferred from live traffic only.",
       effort: "small",
     },
     {
       id: "budgets",
       name: "Budget alerts and hard stops",
       why: "Per-key quotas exist, but nothing warns a human before a provider bill surprises them.",
-      status: "partial",
-      evidence: "Quotas are enforced per key; no alerting channel.",
+      status: dailyBudget > 0 && (budgetWebhook || budgetHardStop) ? "pass" : "partial",
+      evidence:
+        dailyBudget > 0
+          ? `Daily ceiling of $${dailyBudget.toFixed(2)}${budgetHardStop ? " with a hard stop" : ""}${
+              budgetWebhook ? ", webhook alert at 80% and 100%" : ", no alerting channel configured"
+            }.`
+          : "Quotas are enforced per key; no daily ceiling or alerting channel is set.",
       effort: "small",
     },
     {
       id: "guardrails",
       name: "Guardrails and PII redaction",
       why: "A gateway sees every prompt. Redacting secrets and personal data on the way through is the difference between a log you can keep and one you must delete.",
-      status: "gap",
-      evidence: "Logs store request metadata only; no content scanning.",
+      status: guardrailMode === "off" ? "partial" : "pass",
+      evidence:
+        guardrailMode === "off"
+          ? "Scanner ships with the gateway but is set to off; switch guardrails.mode to redact or block."
+          : `Mode "${guardrailMode}": emails, phone numbers, cards (Luhn-checked), SSNs, JWTs, cloud keys and private key blocks are detected before the prompt leaves the gateway.`,
       effort: "large",
     },
     {
       id: "semantic",
       name: "Semantic routing",
       why: "Embedding the prompt to pick a model by intent beats keyword heuristics once the catalog is wide.",
-      status: "partial",
-      evidence: "Routing uses declared requirements plus a local feature classifier.",
+      status: semanticOn ? "pass" : "partial",
+      evidence: semanticOn
+        ? "Prompts are embedded with Workers AI (bge-small) and matched against intent centroids; the winning intent adds capability requirements before candidate selection."
+        : "Routing uses declared requirements plus a local feature classifier; the Workers AI binding is unavailable.",
       effort: "large",
     },
     {
       id: "a2a",
       name: "MCP / A2A bridging",
       why: "Agents increasingly call tools over MCP and other agents over A2A; a router that speaks both becomes the single egress.",
-      status: "gap",
-      evidence: "Chat, embeddings and image endpoints only.",
+      status: BRIDGE_FEATURES.mcp && BRIDGE_FEATURES.a2a ? "pass" : "gap",
+      evidence:
+        "POST /mcp serves JSON-RPC initialize, tools/list and tools/call (list_models, provider_health, route_preview, chat); /a2a answers message/send and /.well-known/agent-card.json publishes the agent card.",
       effort: "large",
     },
     {
@@ -281,6 +316,11 @@ export async function handleCriticRoutes(
       keys: keys.length,
       strategies: ROUTING_STRATEGIES.length,
       defaultStrategy: strategy,
+      guardrailMode,
+      dailyBudgetUsd: dailyBudget,
+      probesEnabled: probesOn,
+      semanticRouting: semanticOn,
+      mcp: BRIDGE_FEATURES.mcp,
       requests: stats.requests,
       tokens: stats.tokens,
       costUsd: stats.costUsd,

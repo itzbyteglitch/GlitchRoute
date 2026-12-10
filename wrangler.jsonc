@@ -7,7 +7,17 @@
     "directory": "./apps/dashboard/dist",
     "binding": "ASSETS",
     "not_found_handling": "single-page-application",
-    "run_worker_first": ["/v1/*", "/v1beta/*", "/admin/*", "/api/*", "/health", "/assets/*"]
+    "run_worker_first": [
+      "/v1/*",
+      "/v1beta/*",
+      "/admin/*",
+      "/api/*",
+      "/health",
+      "/assets/*",
+      "/mcp",
+      "/a2a",
+      "/.well-known/*"
+    ]
   },
   "d1_databases": [
     {
@@ -18,6 +28,9 @@
     }
   ],
   "kv_namespaces": [{ "binding": "CACHE", "id": "REPLACE_WITH_KV_NAMESPACE_ID" }],
+  // Workers AI: keyless inference on this account, used by the workers-ai provider and by
+  // semantic routing for prompt embeddings.
+  "ai": { "binding": "AI" },
   // Optional: R2-backed snapshots stay disabled until R2 is enabled on the account, then add
   // { "binding": "BACKUPS", "bucket_name": "glitchroute-backups" } to r2_buckets and redeploy.
   // "r2_buckets": [{ "binding": "BACKUPS", "bucket_name": "glitchroute-backups" }],

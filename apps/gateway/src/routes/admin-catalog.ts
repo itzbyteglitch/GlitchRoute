@@ -370,6 +370,12 @@ export async function handleCatalogRoutes(
         publicBaseUrl: settings["gateway.public_base_url"] ?? null,
         cacheEnabled: settings["cache.enabled"] !== "false",
         cacheTtlSeconds: Number(settings["cache.ttl_seconds"] ?? 900),
+        guardrailMode: settings["guardrails.mode"] ?? "off",
+        dailyBudgetUsd: Number(settings["budget.daily_usd"] ?? 0),
+        budgetHardStop: settings["budget.hard_stop"] === "true",
+        budgetAlertWebhook: settings["budget.alert_webhook"] ?? null,
+        probesEnabled: settings["health.probes_enabled"] !== "false",
+        semanticRouting: settings["routing.semantic"] !== "false",
       },
       system: {
         environment: env.ENVIRONMENT ?? "production",
@@ -401,6 +407,31 @@ export async function handleCatalogRoutes(
     if (body.cacheEnabled !== undefined) updates["cache.enabled"] = body.cacheEnabled ? "true" : "false";
     const cacheTtl = optionalNumber(body.cacheTtlSeconds, "cacheTtlSeconds", 30, 86_400);
     if (cacheTtl !== undefined) updates["cache.ttl_seconds"] = String(cacheTtl);
+    const guardrailMode = optionalString(body.guardrailMode, "guardrailMode");
+    if (guardrailMode !== undefined) {
+      if (!["off", "redact", "block"].includes(guardrailMode)) {
+        throw GatewayError.badRequest('"guardrailMode" must be off, redact or block');
+      }
+      updates["guardrails.mode"] = guardrailMode;
+    }
+    const dailyBudget = optionalNumber(body.dailyBudgetUsd, "dailyBudgetUsd", 0, 1_000_000);
+    if (dailyBudget !== undefined) updates["budget.daily_usd"] = String(dailyBudget);
+    if (body.budgetHardStop !== undefined) {
+      updates["budget.hard_stop"] = body.budgetHardStop ? "true" : "false";
+    }
+    const webhook = optionalString(body.budgetAlertWebhook, "budgetAlertWebhook", 500);
+    if (webhook !== undefined) {
+      if (webhook && !/^https:\/\//i.test(webhook)) {
+        throw GatewayError.badRequest('"budgetAlertWebhook" must be an https URL');
+      }
+      updates["budget.alert_webhook"] = webhook;
+    }
+    if (body.probesEnabled !== undefined) {
+      updates["health.probes_enabled"] = body.probesEnabled ? "true" : "false";
+    }
+    if (body.semanticRouting !== undefined) {
+      updates["routing.semantic"] = body.semanticRouting ? "true" : "false";
+    }
     for (const [key, value] of Object.entries(updates)) await setSetting(env.DB, key, value);
     await recordAudit(env.DB, { actor: admin.email, action: "settings.updated", detail: updates });
     return json({ ok: true, updated: Object.keys(updates) });

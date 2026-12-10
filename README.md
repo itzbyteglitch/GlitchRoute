@@ -31,6 +31,18 @@ OpenAI / Anthropic / Gemini clients
 - **Combos**: one model name across weighted, ordered upstream candidates.
 - **Providers**: 14 catalog providers plus any custom OpenAI-compatible endpoint, with manual
   API keys, OAuth (PKCE) accounts, model discovery and connectivity tests.
+- **Guardrails**: per-request scanning for emails, phone numbers, Luhn-checked cards, SSNs,
+  JWTs and cloud keys with `off` / `redact` / `block` modes; matches are reported back in the
+  `x-glitchroute-guardrails` response header.
+- **Budgets and probes**: a daily spend ceiling with an optional alert webhook and a hard stop,
+  plus a five-minute credential probe per provider account that feeds provider health.
+- **Semantic routing**: prompts are embedded with Workers AI (`bge-small`) and matched against
+  intent exemplars, so `auto` can pick a coding, reasoning or cheap model by intent instead of
+  by cost alone (`x-glitchroute-intent`).
+- **Workers AI binding**: in-account inference and embeddings with no credential, streaming
+  included, alongside HTTP providers.
+- **Agent surfaces**: `POST /mcp` (JSON-RPC `initialize`, `tools/list`, `tools/call`),
+  `GET /.well-known/agent-card.json` and an A2A endpoint.
 - **Security**: AES-256-GCM credential encryption, hashed `sk_gr_` keys, PBKDF2 admin
   passwords, HttpOnly session cookies, CSRF protection, SSRF protection, audit logs and log
   redaction.

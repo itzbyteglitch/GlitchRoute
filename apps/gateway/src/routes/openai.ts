@@ -138,7 +138,13 @@ async function runEmbeddings(
     .bind(candidate.accountId)
     .first<Record<string, unknown>>();
   if (!providerRow || !accountRow) throw GatewayError.routing("Selected embedding account disappeared");
-  const { credentialForAccount } = await import("../services/providers");
+  const { definitionForProvider, credentialForAccount } = await import("../services/providers");
+  const { embedOnBinding, usesBinding } = await import("../execution/binding");
+  const definition = definitionForProvider(providerRow as never);
+  if (usesBinding(definition)) {
+    const { vectors, promptTokens } = await embedOnBinding(env, candidate.upstreamModel, inputs);
+    return json({ object: "list", model, data: vectors.map((embedding, index) => ({ object: "embedding", index, embedding })), usage: { prompt_tokens: promptTokens, total_tokens: promptTokens } });
+  }
   const credential = await credentialForAccount(env, providerRow as never, accountRow as never);
   const response = await fetch(`${candidate.baseUrl.replace(/\/+$/, "")}/embeddings`, {
     method: "POST",

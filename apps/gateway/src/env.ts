@@ -3,6 +3,8 @@ export interface Env {
   CACHE: KVNamespace;
   COORDINATOR: DurableObjectNamespace;
   BACKUPS?: R2Bucket;
+  /** Workers AI binding: in-account inference and embeddings with no credential. */
+  AI?: Ai;
   ASSETS?: Fetcher;
   ENVIRONMENT?: string;
   ENCRYPTION_KEY: string;

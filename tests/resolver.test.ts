@@ -121,4 +121,61 @@ describe("model resolution", () => {
     });
     expect(route.candidates).toHaveLength(0);
   });
+
+  it("keeps chat requests off embedding-only models", () => {
+    const route = resolveRoute({
+      ...baseInput,
+      requestedModel: "auto",
+      models: [
+        ...baseInput.models,
+        {
+          ...baseInput.models[0]!,
+          id: "m2",
+          modelId: "text-embedding-3-small",
+          displayName: "Embedding small",
+          inputCostPerMTok: 0.0001,
+          capabilities: { ...baseInput.models[0]!.capabilities, chat: false, embeddings: true },
+        },
+      ],
+    });
+    expect(route.candidates.every((c) => c.upstreamModel !== "text-embedding-3-small")).toBe(true);
+  });
+
+  it("rejects an explicit embedding model for a chat request", () => {
+    const route = resolveRoute({
+      ...baseInput,
+      requestedModel: "text-embedding-3-small",
+      models: [
+        ...baseInput.models,
+        {
+          ...baseInput.models[0]!,
+          id: "m2",
+          modelId: "text-embedding-3-small",
+          displayName: "Embedding small",
+          capabilities: { ...baseInput.models[0]!.capabilities, chat: false, embeddings: true },
+        },
+      ],
+    });
+    expect(route.candidates).toHaveLength(0);
+    expect(route.aliasNote).toContain("does not support chat");
+  });
+
+  it("selects embedding models when the request asks for embeddings", () => {
+    const route = resolveRoute({
+      ...baseInput,
+      kind: "embedding",
+      requestedModel: "auto",
+      models: [
+        ...baseInput.models,
+        {
+          ...baseInput.models[0]!,
+          id: "m2",
+          modelId: "text-embedding-3-small",
+          displayName: "Embedding small",
+          capabilities: { ...baseInput.models[0]!.capabilities, chat: false, embeddings: true },
+        },
+      ],
+    });
+    expect(route.candidates.map((c) => c.upstreamModel)).toEqual(["text-embedding-3-small"]);
+  });
 });

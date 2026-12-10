@@ -58,7 +58,11 @@ export interface ComboRecord {
   candidates: Array<{ providerId: string | null; model: string; weight: number; position: number }>;
 }
 
+/** The request shape decides which models are even eligible: a chat call must never land on an embedding model. */
+export type RequestKind = "chat" | "embedding" | "image";
+
 export interface ResolveInput {
+  kind?: RequestKind;
   requestedModel: string;
   providers: ProviderRecord[];
   models: ModelRecord[];
@@ -120,15 +124,23 @@ function accountsFor(accounts: AccountRecord[], providerId: string) {
   return accounts.filter((a) => a.providerId === providerId && a.enabled);
 }
 
+function supportsKind(capabilities: ModelCapabilities, kind: RequestKind): boolean {
+  if (kind === "embedding") return capabilities.embeddings;
+  if (kind === "image") return capabilities.imageGeneration;
+  return capabilities.chat;
+}
+
 export function buildCandidates(
   input: ResolveInput,
   selector: { modelId?: string; providerId?: string | null },
 ): Candidate[] {
+  const kind = input.kind ?? "chat";
   const providers = new Map(input.providers.filter((p) => p.enabled).map((p) => [p.id, p]));
   const models = input.models.filter(
     (m) =>
       m.enabled &&
       providers.has(m.providerId) &&
+      supportsKind(m.capabilities, kind) &&
       (selector.modelId === undefined || m.modelId === selector.modelId || m.id === selector.modelId) &&
       (!selector.providerId || m.providerId === selector.providerId),
   );
@@ -191,6 +203,18 @@ export function resolveRoute(input: ResolveInput): ResolvedRoute {
       label: requested,
       strategy: strategyOverride ?? input.defaultStrategy,
       candidates: exact,
+    };
+  }
+
+  // A known model that cannot serve this request kind must fail loudly instead of being swapped for another model.
+  const known = input.models.some((m) => m.enabled && (m.modelId === requested || m.id === requested));
+  if (known) {
+    return {
+      kind: "model",
+      label: requested,
+      strategy: strategyOverride ?? input.defaultStrategy,
+      candidates: [],
+      aliasNote: `"${requested}" does not support ${input.kind ?? "chat"} requests`,
     };
   }
 

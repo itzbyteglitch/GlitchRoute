@@ -10,6 +10,12 @@ interface SettingsData {
     publicBaseUrl: string | null;
     cacheEnabled: boolean;
     cacheTtlSeconds: number;
+    guardrailMode: "off" | "redact" | "block";
+    dailyBudgetUsd: number;
+    budgetHardStop: boolean;
+    budgetAlertWebhook: string | null;
+    probesEnabled: boolean;
+    semanticRouting: boolean;
   };
   system: Record<string, unknown>;
 }
@@ -22,6 +28,12 @@ export default function Settings({ onStatusChange }: { onStatusChange: () => Pro
   const [baseUrl, setBaseUrl] = useState("");
   const [cacheEnabled, setCacheEnabled] = useState(true);
   const [cacheTtl, setCacheTtl] = useState("900");
+  const [guardrailMode, setGuardrailMode] = useState<"off" | "redact" | "block">("off");
+  const [dailyBudget, setDailyBudget] = useState("0");
+  const [budgetHardStop, setBudgetHardStop] = useState(false);
+  const [budgetWebhook, setBudgetWebhook] = useState("");
+  const [probesEnabled, setProbesEnabled] = useState(true);
+  const [semanticRouting, setSemanticRouting] = useState(true);
   const [purging, setPurging] = useState(false);
   const [snapshots, setSnapshots] = useState<Array<{ key: string; size: number; uploaded: string }>>([]);
   const [r2Available, setR2Available] = useState(false);
@@ -40,6 +52,12 @@ export default function Settings({ onStatusChange }: { onStatusChange: () => Pro
       setBaseUrl(result.settings.publicBaseUrl ?? "");
       setCacheEnabled(result.settings.cacheEnabled);
       setCacheTtl(String(result.settings.cacheTtlSeconds));
+      setGuardrailMode(result.settings.guardrailMode);
+      setDailyBudget(String(result.settings.dailyBudgetUsd));
+      setBudgetHardStop(result.settings.budgetHardStop);
+      setBudgetWebhook(result.settings.budgetAlertWebhook ?? "");
+      setProbesEnabled(result.settings.probesEnabled);
+      setSemanticRouting(result.settings.semanticRouting);
       const backups = await api.get<{ available: boolean; snapshots: Array<{ key: string; size: number; uploaded: string }> }>(
         "/admin/api/backups",
       );
@@ -59,10 +77,16 @@ export default function Settings({ onStatusChange }: { onStatusChange: () => Pro
     logDays !== String(data?.settings.logRetentionDays ?? "") ||
     baseUrl !== (data?.settings.publicBaseUrl ?? "") ||
     cacheEnabled !== data?.settings.cacheEnabled ||
-    cacheTtl !== String(data?.settings.cacheTtlSeconds ?? "");
+    cacheTtl !== String(data?.settings.cacheTtlSeconds ?? "") ||
+    guardrailMode !== data?.settings.guardrailMode ||
+    dailyBudget !== String(data?.settings.dailyBudgetUsd ?? 0) ||
+    budgetHardStop !== data?.settings.budgetHardStop ||
+    budgetWebhook !== (data?.settings.budgetAlertWebhook ?? "") ||
+    probesEnabled !== data?.settings.probesEnabled ||
+    semanticRouting !== data?.settings.semanticRouting;
 
-  const save = async (event: React.FormEvent) => {
-    event.preventDefault();
+  const save = async (event?: React.FormEvent) => {
+    event?.preventDefault();
     setBusy(true);
     try {
       await api.patch("/admin/api/settings", {
@@ -70,6 +94,12 @@ export default function Settings({ onStatusChange }: { onStatusChange: () => Pro
         logRetentionDays: Number(logDays),
         cacheEnabled,
         cacheTtlSeconds: Number(cacheTtl),
+        guardrailMode,
+        dailyBudgetUsd: Number(dailyBudget),
+        budgetHardStop,
+        budgetAlertWebhook: budgetWebhook,
+        probesEnabled,
+        semanticRouting,
         ...(baseUrl ? { publicBaseUrl: baseUrl } : {}),
       });
       toast.push("Settings saved", "good");
@@ -168,6 +198,69 @@ export default function Settings({ onStatusChange }: { onStatusChange: () => Pro
             <div className="row between">
               <span className="muted mono" style={{ fontSize: 12 }}>default strategy</span>
               <Badge tone="info">{data.settings.defaultStrategy}</Badge>
+            </div>
+          </div>
+        </Card>
+      </div>
+
+      <div className="grid cols-2">
+        <Card title="Guardrails" subtitle="Scanned on every prompt, before it leaves the gateway.">
+          <div className="stack">
+            <Field label="Mode" hint="Block rejects prompts containing live secrets; redact masks personal data and secrets in place.">
+              <select className="input" value={guardrailMode} onChange={(e) => setGuardrailMode(e.target.value as typeof guardrailMode)}>
+                <option value="off">Off — no scanning</option>
+                <option value="redact">Redact — mask matches before forwarding</option>
+                <option value="block">Block — reject prompts with secrets</option>
+              </select>
+            </Field>
+            <p className="muted" style={{ fontSize: 12, margin: 0 }}>
+              Detects emails, phone numbers, card numbers (Luhn-checked), SSNs, JWTs, cloud keys and private key blocks.
+              Matches are reported on the response as <code className="mono">x-glitchroute-guardrails</code>.
+            </p>
+            <div className="row right">
+              <Button variant="primary" onClick={() => void save()} disabled={busy || !dirty}>
+                {busy ? <Spinner /> : dirty ? "Save changes" : "All changes saved"}
+              </Button>
+            </div>
+          </div>
+        </Card>
+
+        <Card title="Budget and probes" subtitle="A ceiling on daily spend, and a five-minute health probe per account.">
+          <div className="stack">
+            <div className="grid cols-2">
+              <Field label="Daily budget (USD)" hint="0 disables the ceiling">
+                <input className="input" type="number" min={0} step="0.01" value={dailyBudget} onChange={(e) => setDailyBudget(e.target.value)} />
+              </Field>
+              <Field label="Alert webhook" hint="HTTPS endpoint notified at 80% and 100%">
+                <input className="input" value={budgetWebhook} onChange={(e) => setBudgetWebhook(e.target.value)} placeholder="https://hooks.example.com/budget" />
+              </Field>
+            </div>
+            <label className="row between" style={{ gap: 12 }}>
+              <span>
+                <strong style={{ fontSize: 13 }}>Hard stop at the ceiling</strong>
+                <p className="muted" style={{ margin: "2px 0 0", fontSize: 12 }}>Reject new requests once the daily budget is spent.</p>
+              </span>
+              <input type="checkbox" checked={budgetHardStop} onChange={(e) => setBudgetHardStop(e.target.checked)} aria-label="Hard stop at the daily budget" />
+            </label>
+            <div className="divider" />
+            <label className="row between" style={{ gap: 12 }}>
+              <span>
+                <strong style={{ fontSize: 13 }}>Active health probes</strong>
+                <p className="muted" style={{ margin: "2px 0 0", fontSize: 12 }}>Credential-checked model list call every five minutes; failures cool the account.</p>
+              </span>
+              <input type="checkbox" checked={probesEnabled} onChange={(e) => setProbesEnabled(e.target.checked)} aria-label="Enable active health probes" />
+            </label>
+            <label className="row between" style={{ gap: 12 }}>
+              <span>
+                <strong style={{ fontSize: 13 }}>Semantic routing</strong>
+                <p className="muted" style={{ margin: "2px 0 0", fontSize: 12 }}>Embed the prompt with Workers AI and let the detected intent add capability requirements.</p>
+              </span>
+              <input type="checkbox" checked={semanticRouting} onChange={(e) => setSemanticRouting(e.target.checked)} aria-label="Enable semantic routing" />
+            </label>
+            <div className="row right">
+              <Button variant="primary" onClick={() => void save()} disabled={busy || !dirty}>
+                {busy ? <Spinner /> : dirty ? "Save changes" : "All changes saved"}
+              </Button>
             </div>
           </div>
         </Card>

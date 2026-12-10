@@ -28,6 +28,8 @@ export interface ProviderDefinition {
   docsUrl: string;
   category: ProviderCategory;
   supportsModelDiscovery: boolean;
+  /** `binding` providers run through a Worker binding (Workers AI) instead of an HTTP fetch. */
+  transport?: "http" | "binding";
   /** Preset ships a placeholder URL (resource name, project id) the user must edit. */
   requiresBaseUrlEdit?: boolean;
   note?: string;
@@ -296,6 +298,19 @@ export const PROVIDER_CATALOG: ProviderDefinition[] = [
     authKind: "none",
     supportsModelDiscovery: false,
     note: "Keyless free tier: add an account with no credential and it routes immediately. Rate limited by the upstream, so pair it with a paid fallback.",
+  }),
+  entry("workers-ai", "Cloudflare Workers AI", "https://api.cloudflare.com/client/v4/accounts/me/ai/v1", "fast-inference", "https://developers.cloudflare.com/workers-ai/", [
+    ["@cf/openai/gpt-oss-120b", "GPT-OSS 120B", 131072, 0.35, 0.75, chat],
+    ["@cf/openai/gpt-oss-20b", "GPT-OSS 20B", 131072, 0.2, 0.3, chat],
+    ["@cf/meta/llama-3.3-70b-instruct-fp8-fast", "Llama 3.3 70B", 24000, 0.29, 2.25, chat],
+    ["@cf/qwen/qwen2.5-coder-32b-instruct", "Qwen2.5 Coder 32B", 32768, 0.66, 1, chat],
+    ["@cf/meta/llama-3.2-11b-vision-instruct", "Llama 3.2 11B Vision", 16384, 0.49, 0.68, vision],
+    ["@cf/baai/bge-small-en-v1.5", "BGE Small EN", 512, 0.02, 0, embedding],
+  ], {
+    authKind: "none",
+    transport: "binding",
+    supportsModelDiscovery: false,
+    note: "Runs on your own Cloudflare account through the AI binding: no API key, no per-IP cap, and the free daily neuron allowance covers most testing.",
   }),
 ];
 

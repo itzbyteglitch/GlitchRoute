@@ -1,6 +1,6 @@
 import { Suspense, lazy, useCallback, useEffect, useState } from "react";
 import { ApiError, api, setCsrf } from "./api";
-import { Badge, Button, ErrorBoundary, Field, Icon, Skeleton, Spinner, useToast } from "./ui";
+import { Badge, Button, ErrorBoundary, Field, Icon, RepoButton, SiteFooter, Skeleton, Spinner, useToast } from "./ui";
 
 const Overview = lazy(() => import("./pages/Overview"));
 const ApiKeys = lazy(() => import("./pages/ApiKeys"));
@@ -180,6 +180,7 @@ export default function App() {
           <div className="brand-mark" style={{ width: 22, height: 22 }} />
           <strong style={{ fontSize: 14 }}>{TITLES[page].title}</strong>
           <span className="topbar-spacer" />
+          <RepoButton compact className="mobile-repo" />
           <Button variant="ghost" size="sm" aria-label="Toggle theme" onClick={toggle}>
             <Icon name={theme === "dark" ? "sun" : "moon"} size={16} />
           </Button>
@@ -188,6 +189,7 @@ export default function App() {
         <header className="topbar">
           <span className="topbar-hint">{TITLES[page].hint}</span>
           <div className="topbar-spacer" />
+          <RepoButton compact className="topbar-repo" />
           <Badge tone={status.environment === "production" ? "good" : "default"}>
             <span className="dot" /> {status.environment}
           </Badge>
@@ -215,6 +217,7 @@ export default function App() {
             </ErrorBoundary>
           </Suspense>
         </main>
+        <SiteFooter />
       </div>
     </div>
   );

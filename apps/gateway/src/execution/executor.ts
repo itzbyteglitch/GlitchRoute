@@ -15,6 +15,7 @@ import {
   selectCandidate,
   shouldRetry,
   tokensSaved,
+  type RequestKind,
   type ResolvedRoute,
 } from "@glitchroute/core";
 import {
@@ -43,6 +44,10 @@ import type { ClientIdentity } from "../auth/client";
 import { credentialForAccount, definitionForProvider } from "../services/providers";
 import { cacheKey, cachePolicy, isCacheable, readCached, writeCached } from "../cache";
 import { streamingResponse } from "./streaming";
+import { runOnBinding, usesBinding } from "./binding";
+import { applyGuardrails, guardrailPolicy } from "../guardrails";
+import { budgetPolicy, enforceBudget, todaySpend, checkBudgetAlerts } from "../budget";
+import { detectIntent, semanticRoutingEnabled, withSemanticRequirements } from "../semantic";
 
 export interface CompletionInput {
   env: Env;
@@ -73,7 +78,11 @@ function rateLimitCooldown(response: Response): number {
   return 15_000;
 }
 
-export async function planRoute(env: Env, requestedModel: string): Promise<ResolvedRoute> {
+export async function planRoute(
+  env: Env,
+  requestedModel: string,
+  kind: RequestKind = "chat",
+): Promise<ResolvedRoute> {
   const snapshot = await loadRoutingInput(env.DB);
   const setting = await env.DB.prepare("SELECT value FROM system_settings WHERE key = ?")
     .bind(DEFAULT_STRATEGY_KEY)
@@ -87,6 +96,7 @@ export async function planRoute(env: Env, requestedModel: string): Promise<Resol
   }
   return resolveRoute({
     ...snapshot,
+    kind,
     requestedModel,
     defaultStrategy: normalizeStrategy(setting?.value ?? "auto"),
     modelStrategies,
@@ -121,8 +131,18 @@ export async function runCompletion(input: CompletionInput): Promise<Response> {
   const started = Date.now();
   const requestedModel = canonical.model || "auto";
 
-  const compressed = compressRequest(canonical);
+  const budget = await budgetPolicy(env);
+  await enforceBudget(env, budget);
+
+  const guardrails = await guardrailPolicy(env);
+  const guarded = applyGuardrails(canonical, guardrails);
+  const findings = guarded.findings;
+
+  const compressed = compressRequest(guarded.request);
   const savedTokens = tokensSaved(compressed);
+
+  const semantic = (await semanticRoutingEnabled(env)) ? await detectIntent(env, compressed.request) : null;
+  const requirements = withSemanticRequirements(canonical.requirements, semantic);
   const policy = await cachePolicy(env);
   const cacheable = policy.enabled && isCacheable(compressed.request, ctx.request.headers);
   const key = cacheable ? await cacheKey(compressed.request, identity.key.id) : null;
@@ -136,7 +156,8 @@ export async function runCompletion(input: CompletionInput): Promise<Response> {
   const route = await planRoute(env, requestedModel);
   if (route.candidates.length === 0) {
     throw GatewayError.routing(
-      "No provider is configured for this request. Add a provider and account in the dashboard.",
+      route.aliasNote ??
+        "No provider is configured for this request. Add a provider and account in the dashboard.",
     );
   }
 
@@ -151,7 +172,7 @@ export async function runCompletion(input: CompletionInput): Promise<Response> {
       strategy: route.strategy,
       requestedModel,
       stream: canonical.stream,
-      requirements: canonical.requirements,
+      requirements,
       random: Math.random,
       counters: { [`${route.strategy}:${requestedModel}`]: counter },
       excluded,
@@ -177,16 +198,20 @@ export async function runCompletion(input: CompletionInput): Promise<Response> {
 
     const attemptStarted = Date.now();
     try {
-      const credential = await credentialForAccount(env, providerRow, accountRow);
       const definition = definitionForProvider(providerRow);
-      const upstream = buildUpstreamRequest(definition, candidate, credential, compressed.request);
-      const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort("provider timeout"), providerRow.timeout_ms);
       let response: Response;
-      try {
-        response = await fetch(upstream.url, { ...upstream.init, signal: controller.signal });
-      } finally {
-        clearTimeout(timer);
+      if (usesBinding(definition)) {
+        response = await runOnBinding(env, candidate, compressed.request);
+      } else {
+        const credential = await credentialForAccount(env, providerRow, accountRow);
+        const upstream = buildUpstreamRequest(definition, candidate, credential, compressed.request);
+        const controller = new AbortController();
+        const timer = setTimeout(() => controller.abort("provider timeout"), providerRow.timeout_ms);
+        try {
+          response = await fetch(upstream.url, { ...upstream.init, signal: controller.signal });
+        } finally {
+          clearTimeout(timer);
+        }
       }
 
       if (!response.ok) {
@@ -296,6 +321,13 @@ export async function runCompletion(input: CompletionInput): Promise<Response> {
           touchApiKey(env.DB, identity.key.id),
         ]).then(() => undefined),
       );
+      if (budget.dailyUsd > 0) {
+        ctx.waitUntil(
+          todaySpend(env)
+            .then((spent) => checkBudgetAlerts(env, budget, spent))
+            .catch(() => undefined),
+        );
+      }
       const payload = new Response(JSON.stringify(serialize(clientProtocol, parsed, requestedModel)), {
         status: 200,
         headers: {
@@ -305,6 +337,10 @@ export async function runCompletion(input: CompletionInput): Promise<Response> {
           "x-glitchroute-model": candidate.upstreamModel,
           "x-glitchroute-strategy": route.strategy,
           "x-glitchroute-compressed-tokens": String(savedTokens),
+          ...(semantic ? { "x-glitchroute-intent": semantic.intent } : {}),
+          ...(findings.length > 0
+            ? { "x-glitchroute-guardrails": findings.map((f) => `${f.kind}:${f.count}`).join(",") }
+            : {}),
           "access-control-allow-origin": "*",
         },
       });

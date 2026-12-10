@@ -5,6 +5,9 @@ import { handleAdminRoutes } from "./routes/admin";
 import { handleChatCompletions, handleEmbeddings, handleModels, handleResponses } from "./routes/openai";
 import { handleCountTokens, handleMessages } from "./routes/anthropic";
 import { handleGeminiModelRoute, handleGeminiModels, parseGeminiPath } from "./routes/gemini";
+import { agentCard, handleA2a, handleMcp } from "./routes/mcp";
+import { probeAccounts, probesEnabled } from "./probes";
+import { budgetPolicy, checkBudgetAlerts, todaySpend } from "./budget";
 import type { Env, RequestContext } from "./env";
 import { Coordinator } from "./coordinator";
 
@@ -66,6 +69,10 @@ export default {
         );
       }
 
+      if (url.pathname === "/.well-known/agent-card.json" && request.method === "GET") {
+        return securityHeaders(json(agentCard(url.origin)));
+      }
+
       if (url.pathname === "/admin/api" || url.pathname === "/admin/api/") {
         return securityHeaders(
           json({
@@ -111,7 +118,10 @@ export default {
       }
 
       const isGatewayPath =
-        url.pathname.startsWith("/v1/") || url.pathname.startsWith("/v1beta/");
+        url.pathname.startsWith("/v1/") ||
+        url.pathname.startsWith("/v1beta/") ||
+        url.pathname === "/mcp" ||
+        url.pathname === "/a2a";
       if (isGatewayPath) {
         const key = extractClientKey(request, url);
         if (!key) {
@@ -129,6 +139,12 @@ export default {
         }
         if (url.pathname === "/v1/responses" && request.method === "POST") {
           return securityHeaders(await handleResponses(env, ctx, identity));
+        }
+        if (url.pathname === "/mcp" && request.method === "POST") {
+          return securityHeaders(await handleMcp(env, ctx, identity));
+        }
+        if (url.pathname === "/a2a" && request.method === "POST") {
+          return securityHeaders(await handleA2a(env, ctx, identity));
         }
         if (url.pathname === "/v1/models" && request.method === "GET") {
           return securityHeaders(await handleModels(env));
@@ -182,6 +198,13 @@ export default {
       );
       return;
     }
-    executionCtx.waitUntil(clearExpiredCooldowns(env.DB));
+    executionCtx.waitUntil(
+      (async () => {
+        await clearExpiredCooldowns(env.DB);
+        if (await probesEnabled(env)) await probeAccounts(env);
+        const policy = await budgetPolicy(env);
+        if (policy.dailyUsd > 0) await checkBudgetAlerts(env, policy, await todaySpend(env));
+      })(),
+    );
   },
 };

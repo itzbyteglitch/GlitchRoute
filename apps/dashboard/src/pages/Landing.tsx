@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { Icon } from "../ui";
+import { Icon, RepoButton, SiteFooter } from "../ui";
 
 const PROVIDERS = [
   "OpenAI", "Anthropic", "Gemini", "Groq", "Mistral", "Cohere", "DeepSeek", "Together",
@@ -150,7 +150,7 @@ function RouteField() {
 
     const draw = () => {
       context.clearRect(0, 0, width, height);
-      const accent = getComputedStyle(document.documentElement).getPropertyValue("--accent").trim() || "#d8ff00";
+      const accent = getComputedStyle(document.documentElement).getPropertyValue("--accent").trim() || "#a855f7";
       const hub = nodes[nodes.length - 1];
       if (!hub) return;
 
@@ -310,7 +310,10 @@ export default function Landing({ children }: { children: ReactNode }) {
           <a href="#providers" onClick={jump("providers")}>Providers</a>
           <a href="#start" onClick={jump("start")}>Quickstart</a>
         </nav>
-        <a className="btn primary landing-cta" href="#signin" onClick={jump("signin")}>Sign in</a>
+        <div className="landing-actions">
+          <RepoButton />
+          <a className="btn primary landing-cta" href="#signin" onClick={jump("signin")}>Sign in</a>
+        </div>
       </header>
 
       <main>
@@ -470,17 +473,7 @@ export default function Landing({ children }: { children: ReactNode }) {
         </section>
       </main>
 
-      <footer className="landing-foot">
-        <div className="brand">
-          <div className="brand-mark" />
-          <div>
-            <div className="brand-name">GlitchRoute</div>
-            <div className="brand-sub">AI Gateway</div>
-          </div>
-        </div>
-        <p>Runs on Cloudflare Workers, D1, KV and Durable Objects.</p>
-        <a href="#signin" onClick={jump("signin")}>Sign in</a>
-      </footer>
+      <SiteFooter />
     </div>
   );
 }

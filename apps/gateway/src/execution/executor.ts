@@ -57,8 +57,17 @@ interface AttemptRecord {
 }
 
 const DEFAULT_STRATEGY_KEY = "routing.default_strategy";
+/** Providers default an unset max_tokens to their ceiling, which turns into a hard 400 on metered accounts. */
+const DEFAULT_MAX_TOKENS = 2048;
 
-async function loadRoute(env: Env, requestedModel: string): Promise<ResolvedRoute> {
+/** Rate limits clear fast, and providers usually tell us when: never sit out the full backoff. */
+function rateLimitCooldown(response: Response): number {
+  const retryAfter = parseRetryAfter(response.headers.get("retry-after"));
+  if (retryAfter) return Math.min(retryAfter, 60_000);
+  return response.status === 429 ? 10_000 : 15_000;
+}
+
+export async function planRoute(env: Env, requestedModel: string): Promise<ResolvedRoute> {
   const snapshot = await loadRoutingInput(env.DB);
   const setting = await env.DB.prepare("SELECT value FROM system_settings WHERE key = ?")
     .bind(DEFAULT_STRATEGY_KEY)
@@ -99,12 +108,15 @@ export function serialize(
 }
 
 export async function runCompletion(input: CompletionInput): Promise<Response> {
-  const { env, ctx, canonical, clientProtocol, identity } = input;
+  const { env, ctx, clientProtocol, identity } = input;
+  const canonical = input.canonical.maxTokens === undefined
+    ? { ...input.canonical, maxTokens: DEFAULT_MAX_TOKENS }
+    : input.canonical;
   const started = Date.now();
   const requestedModel = canonical.model || "auto";
   const estimatedPromptTokens = estimateTokens(canonical);
 
-  const route = await loadRoute(env, requestedModel);
+  const route = await planRoute(env, requestedModel);
   if (route.candidates.length === 0) {
     throw GatewayError.routing(
       "No provider is configured for this request. Add a provider and account in the dashboard.",
@@ -129,7 +141,7 @@ export async function runCompletion(input: CompletionInput): Promise<Response> {
       estimatedPromptTokens,
     });
     if (!selection.candidate) {
-      lastError = GatewayError.routing(selection.reason, { attempts });
+      lastError ??= GatewayError.routing(selection.reason, { attempts });
       break;
     }
     const candidate = selection.candidate;
@@ -173,17 +185,29 @@ export async function runCompletion(input: CompletionInput): Promise<Response> {
           error: error.message,
         });
         lastError = error;
-        const cooldownMs = cooldownFor((accountRow.backoff_level ?? 0) + 1);
-        await Promise.all([
-          markAccountFailure(env.DB, candidate.accountId, Date.now() + cooldownMs),
-          setCooldown(env, candidate.providerId, candidate.accountId, cooldownMs),
-          upsertHealth(env.DB, {
+        // Cool the account only for account-level faults (rate limit, bad credential, timeout).
+        // A 4xx or a model-specific 5xx from one model must not take every other model offline.
+        const accountAtFault = [401, 403, 408, 429, 504].includes(response.status);
+        if (accountAtFault) {
+          const cooldownMs = rateLimitCooldown(response);
+          await Promise.all([
+            markAccountFailure(env.DB, candidate.accountId, Date.now() + cooldownMs),
+            setCooldown(env, candidate.providerId, candidate.accountId, cooldownMs),
+            upsertHealth(env.DB, {
+              providerId: candidate.providerId,
+              accountId: candidate.accountId,
+              ok: false,
+              latencyMs: Date.now() - attemptStarted,
+            }),
+          ]);
+        } else {
+          await upsertHealth(env.DB, {
             providerId: candidate.providerId,
             accountId: candidate.accountId,
             ok: false,
             latencyMs: Date.now() - attemptStarted,
-          }),
-        ]);
+          });
+        }
         if (!shouldRetry({ status: response.status }, attempt, maxAttempts)) break;
         excluded.push(candidate.accountId);
         await new Promise((resolve) =>

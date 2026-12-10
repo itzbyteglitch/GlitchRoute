@@ -10,7 +10,7 @@ import {
   buildUpstreamRequest,
   exchangeAuthorizationCode,
   getProviderDefinition,
-  parseDiscoveryResponse,
+  parseDiscoveryModels,
   refreshAccessToken,
   type ProviderCredential,
   type ProviderDefinition,
@@ -18,7 +18,7 @@ import {
 import {
   getCredential,
   updateCredential,
-  upsertModel,
+  bulkUpsertModels,
   type CredentialRow,
   type ProviderRow,
 } from "@glitchroute/storage";
@@ -44,6 +44,7 @@ export function definitionForProvider(row: ProviderRow): ProviderDefinition {
     authKind: row.auth_kind,
     modelsPath: "/models",
     docsUrl: "",
+    category: "community",
     supportsModelDiscovery: Boolean(row.supports_model_discovery),
     seedModels: [],
   };
@@ -148,23 +149,20 @@ export async function discoverModels(
       providerStatus: response.status,
     });
   }
-  const ids = parseDiscoveryResponse(definition, await response.json());
-  let added = 0;
-  for (const id of ids) {
-    const before = await env.DB.prepare(
-      "SELECT id FROM models WHERE provider_id = ? AND model_id = ?",
-    )
-      .bind(providerRow.id, id)
-      .first();
-    await upsertModel(env.DB, {
-      providerId: providerRow.id,
-      modelId: id,
-      displayName: id,
+  const models = parseDiscoveryModels(definition, await response.json());
+  const { added } = await bulkUpsertModels(
+    env.DB,
+    providerRow.id,
+    models.map((model) => ({
+      modelId: model.id,
+      displayName: model.displayName ?? model.id,
+      contextTokens: model.contextTokens,
+      inputCostPerMTok: model.inputCostPerMTok,
+      outputCostPerMTok: model.outputCostPerMTok,
       source: "discovered",
-    });
-    if (!before) added += 1;
-  }
-  return { discovered: ids, added };
+    })),
+  );
+  return { discovered: models.map((model) => model.id), added };
 }
 
 /** Sends a minimal completion request to verify a provider account works. */

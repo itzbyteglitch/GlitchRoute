@@ -28,6 +28,9 @@ export default function Models() {
   const [builtIn, setBuiltIn] = useState<string[]>([]);
   const [loading, setLoading] = useState(true);
   const [filter, setFilter] = useState("");
+  const [capFilter, setCapFilter] = useState("");
+  const [sort, setSort] = useState<{ key: "modelId" | "contextTokens" | "inputCostPerMTok"; dir: 1 | -1 }>({ key: "modelId", dir: 1 });
+  const [visibleCount, setVisibleCount] = useState(25);
   const [adding, setAdding] = useState(false);
   const [editing, setEditing] = useState<Model | null>(null);
   const [deleting, setDeleting] = useState<Model | null>(null);
@@ -58,9 +61,29 @@ export default function Models() {
 
   const filtered = useMemo(() => {
     const term = filter.trim().toLowerCase();
-    if (!term) return models;
-    return models.filter((m) => m.modelId.toLowerCase().includes(term) || m.providerId.toLowerCase().includes(term));
-  }, [models, filter]);
+    const rows = models.filter((m) => {
+      const matchesTerm =
+        !term ||
+        m.modelId.toLowerCase().includes(term) ||
+        m.displayName.toLowerCase().includes(term) ||
+        m.providerId.toLowerCase().includes(term);
+      return matchesTerm && (!capFilter || m.capabilities[capFilter]);
+    });
+    return [...rows].sort((a, b) => {
+      const left = a[sort.key];
+      const right = b[sort.key];
+      if (typeof left === "number" && typeof right === "number") return (left - right) * sort.dir;
+      return String(left).localeCompare(String(right)) * sort.dir;
+    });
+  }, [models, filter, capFilter, sort]);
+
+  const toggleSort = (key: "modelId" | "contextTokens" | "inputCostPerMTok") =>
+    setSort((current) => ({ key, dir: current.key === key && current.dir === 1 ? -1 : 1 }));
+
+  const sortMark = (key: "modelId" | "contextTokens" | "inputCostPerMTok") =>
+    sort.key === key ? (sort.dir === 1 ? " ↑" : " ↓") : "";
+
+  const visible = useMemo(() => filtered.slice(0, visibleCount), [filtered, visibleCount]);
 
   const act = async (fn: () => Promise<unknown>, message: string) => {
     try {
@@ -76,7 +99,6 @@ export default function Models() {
     <div className="stack">
       <div className="page-head">
         <div>
-          <div className="eyebrow">Catalog</div>
           <h1>Models</h1>
           <p>Registered upstream models, capability flags and context windows. Capabilities drive candidate filtering at routing time.</p>
         </div>
@@ -85,8 +107,22 @@ export default function Models() {
 
       <Card
         title="Model registry"
-        subtitle={`${models.length} models across ${providers.length} providers`}
-        actions={<input className="input" style={{ width: 240 }} placeholder="Filter by model or provider" value={filter} onChange={(e) => setFilter(e.target.value)} />}
+        subtitle={`${models.length} models across ${providers.length} provider${providers.length === 1 ? "" : "s"}`}
+        actions={
+          <div className="row wrap">
+            <select className="select" style={{ width: 170 }} value={capFilter} onChange={(e) => { setCapFilter(e.target.value); setVisibleCount(25); }}>
+              <option value="">All capabilities</option>
+              {CAPS.map((cap) => <option key={cap} value={cap}>{cap}</option>)}
+            </select>
+            <input
+              className="input"
+              style={{ width: 220 }}
+              placeholder="Filter by model or provider"
+              value={filter}
+              onChange={(e) => { setFilter(e.target.value); setVisibleCount(25); }}
+            />
+          </div>
+        }
       >
         {loading ? (
           <div className="row"><Spinner /><span className="muted">Loading models…</span></div>
@@ -95,36 +131,63 @@ export default function Models() {
         ) : (
           <div className="table-wrap">
             <table>
-              <thead><tr><th>Model</th><th>Provider</th><th>Context</th><th>Cost in/out</th><th>Capabilities</th><th>Source</th><th className="right">Actions</th></tr></thead>
+              <thead>
+                <tr>
+                  <th scope="col"><button type="button" className="th-sort" onClick={() => toggleSort("modelId")}>Model{sortMark("modelId")}</button></th>
+                  <th scope="col">Provider</th>
+                  <th scope="col"><button type="button" className="th-sort" onClick={() => toggleSort("contextTokens")}>Context{sortMark("contextTokens")}</button></th>
+                  <th scope="col"><button type="button" className="th-sort" onClick={() => toggleSort("inputCostPerMTok")}>Cost in / out per 1M{sortMark("inputCostPerMTok")}</button></th>
+                  <th scope="col">Capabilities</th>
+                  <th scope="col">Status</th>
+                  <th scope="col" className="right">Actions</th>
+                </tr>
+              </thead>
               <tbody>
-                {filtered.map((model) => (
+                {visible.map((model) => (
                   <tr key={model.id}>
-                    <td>
+                    <td data-label="Model">
                       <div className="mono">{model.modelId}</div>
-                      <div className="faint" style={{ fontSize: 11 }}>{model.displayName}</div>
+                      {model.displayName && model.displayName !== model.modelId && (
+                        <div className="faint" style={{ fontSize: 11 }}>{model.displayName}</div>
+                      )}
                     </td>
-                    <td className="muted">{providers.find((p) => p.id === model.providerId)?.name ?? model.providerId}</td>
-                    <td className="mono">{model.contextTokens.toLocaleString()}</td>
-                    <td className="mono muted">${model.inputCostPerMTok}/${model.outputCostPerMTok}</td>
-                    <td>
+                    <td className="muted" data-label="Provider">{providers.find((p) => p.id === model.providerId)?.name ?? model.providerId}</td>
+                    <td className="mono" data-label="Context">{model.contextTokens.toLocaleString()}</td>
+                    <td className="mono muted" data-label="Cost in / out per 1M">
+                      {model.inputCostPerMTok === 0 && model.outputCostPerMTok === 0
+                        ? "free / unknown"
+                        : `$${model.inputCostPerMTok.toFixed(2)} / $${model.outputCostPerMTok.toFixed(2)}`}
+                    </td>
+                    <td data-label="Capabilities">
                       <div className="row wrap" style={{ gap: 4 }}>
                         {CAPS.filter((cap) => model.capabilities[cap]).map((cap) => <Badge key={cap} tone="info">{cap}</Badge>)}
                       </div>
                     </td>
-                    <td className="muted">{model.source}</td>
+                    <td data-label="Status">
+                      <Badge tone={model.enabled ? "good" : "default"}>{model.enabled ? "enabled" : "disabled"}</Badge>
+                    </td>
                     <td className="right">
                       <div className="row" style={{ justifyContent: "flex-end" }}>
                         <Button size="sm" variant="ghost" onClick={() => act(() => api.patch(`/admin/api/models/${model.id}`, { enabled: !model.enabled }), "Model updated")}>
                           {model.enabled ? "Disable" : "Enable"}
                         </Button>
                         <Button size="sm" variant="ghost" onClick={() => setEditing(model)}>Edit</Button>
-                        <Button size="sm" variant="danger" onClick={() => setDeleting(model)}>Delete</Button>
+                        <button type="button" className="link-danger" onClick={() => setDeleting(model)}>Delete</button>
                       </div>
                     </td>
                   </tr>
                 ))}
               </tbody>
             </table>
+            <div className="row between" style={{ padding: "10px 4px 0" }}>
+              <span className="faint" style={{ fontSize: 12 }}>
+                Showing {visible.length} of {filtered.length} models
+                {filtered.length !== models.length ? ` (${models.length} registered)` : ""}
+              </span>
+              {filtered.length > visible.length && (
+                <Button size="sm" onClick={() => setVisibleCount((count) => count + 50)}>Show 50 more</Button>
+              )}
+            </div>
           </div>
         )}
       </Card>
@@ -136,12 +199,12 @@ export default function Models() {
         {aliases.length > 0 && (
           <div className="table-wrap" style={{ marginBottom: 14 }}>
             <table>
-              <thead><tr><th>Alias</th><th>Target</th><th className="right">Actions</th></tr></thead>
+              <thead><tr><th scope="col">Alias</th><th scope="col">Target</th><th scope="col" className="right">Actions</th></tr></thead>
               <tbody>
                 {aliases.map((alias) => (
                   <tr key={alias.id}>
-                    <td className="mono">{alias.alias}</td>
-                    <td className="mono muted">{alias.targetModel}</td>
+                    <td className="mono" data-label="Alias">{alias.alias}</td>
+                    <td className="mono muted" data-label="Target">{alias.targetModel}</td>
                     <td className="right">
                       <Button size="sm" variant="danger" onClick={() => act(() => api.del(`/admin/api/aliases/${encodeURIComponent(alias.alias)}`), "Alias removed")}>Remove</Button>
                     </td>

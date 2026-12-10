@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { api, formatDate, formatNumber } from "../api";
-import { BarChart, Badge, Card, Empty, Spinner, Stat } from "../ui";
+import { padDays } from "../lib/series";
+import { AnimatedNumber, Badge, BarChart, Button, Card, Empty, Icon, IdChip, PageHeader, Sparkline, Spinner, Stat } from "../ui";
 
 interface OverviewData {
   requests: number;
@@ -17,16 +18,35 @@ interface OverviewData {
   daily: Array<Record<string, unknown>>;
 }
 
-export default function Overview() {
+interface RoutingStatus {
+  defaultStrategy: string;
+  policies: Array<{ id: string }>;
+}
+
+export default function Overview({ onNavigate }: { onNavigate?: (page: string) => void }) {
   const [data, setData] = useState<OverviewData | null>(null);
+  const [routing, setRouting] = useState<RoutingStatus | null>(null);
+  const [providerNames, setProviderNames] = useState<Record<string, string>>({});
+  const [updatedAt, setUpdatedAt] = useState<Date | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
     let cancelled = false;
     const load = async () => {
       try {
-        const next = await api.get<OverviewData>("/admin/api/overview");
-        if (!cancelled) setData(next);
+        const [next, routingStatus, providerList] = await Promise.all([
+          api.get<OverviewData>("/admin/api/overview"),
+          api.get<RoutingStatus>("/admin/api/routing").catch(() => null),
+          api.get<{ providers: Array<{ id: string; name: string }> }>("/admin/api/providers").catch(() => null),
+        ]);
+        if (!cancelled) {
+          setData(next);
+          setUpdatedAt(new Date());
+          if (routingStatus) setRouting(routingStatus);
+          if (providerList) {
+            setProviderNames(Object.fromEntries(providerList.providers.map((p) => [p.id, p.name])));
+          }
+        }
       } catch (err) {
         if (!cancelled) setError(err instanceof Error ? err.message : "Failed to load overview");
       }
@@ -43,33 +63,162 @@ export default function Overview() {
   if (!data) return <div className="row"><Spinner /><span className="muted">Loading metrics…</span></div>;
 
   const successRate = data.requests > 0 ? (data.successes / data.requests) * 100 : 0;
+  const daily = padDays(data.daily, 14);
+  const trend = daily.map((row) => Number(row.requests ?? 0));
+  const fresh = data.providers === 0;
 
   return (
     <div className="stack">
-      <div className="page-head">
-        <div>
-          <div className="eyebrow">Operations</div>
-          <h1>Overview</h1>
-          <p>Live request volume, routing health and usage for this GlitchRoute installation.</p>
+      <PageHeader
+        title="Overview"
+        description={`Live request volume, routing health and usage${updatedAt ? ` · updated ${updatedAt.toLocaleTimeString()}` : ""}`}
+        actions={
+          <Badge tone={data.failures === 0 ? "good" : "warn"}>
+            <span className="dot" /> {data.failures === 0 ? "All systems nominal" : `${formatNumber(data.failures)} failed requests`}
+          </Badge>
+        }
+      />
+
+      <section className="card" style={{ padding: 0, overflow: "hidden" }}>
+        <div className="hero-split">
+          <div className="hero-main">
+            <div className="stat-label">Requests routed</div>
+            <div style={{ display: "flex", alignItems: "baseline", gap: 10, marginTop: 4 }}>
+              <span style={{ fontSize: "clamp(34px, 5vw, 46px)", fontWeight: 600, letterSpacing: "-0.04em", color: "var(--ink)", fontVariantNumeric: "tabular-nums" }}>
+                <AnimatedNumber value={data.requests} format={formatNumber} />
+              </span>
+              <Badge tone={successRate >= 99 ? "good" : successRate >= 90 ? "warn" : "bad"}>{successRate.toFixed(1)}% success</Badge>
+            </div>
+            <p className="muted" style={{ fontSize: 12.5, marginTop: 6 }}>
+              {formatNumber(data.tokens)} tokens · ${data.costUsd.toFixed(2)} spend · {formatNumber(data.avgLatencyMs)} ms average
+            </p>
+            <div className="hero-endpoint">
+              <span className="stat-label">OpenAI-compatible endpoint</span>
+              <IdChip value={`${window.location.origin}/v1`} label="base URL" />
+            </div>
+            {trend.filter((value) => value > 0).length >= 2 && (
+              <div style={{ marginTop: 18 }}>
+                <Sparkline values={trend} height={72} label="Request trend, last 14 days" />
+              </div>
+            )}
+          </div>
+          <div className="hero-side">
+            <div className="stat-label" style={{ marginBottom: 10 }}>Installation</div>
+            <div className="stack" style={{ gap: 10 }}>
+              <div className="row between">
+                <span className="muted" style={{ fontSize: 12.5 }}>Providers</span>
+                <strong>{formatNumber(data.providers)}</strong>
+              </div>
+              <div className="row between">
+                <span className="muted" style={{ fontSize: 12.5 }}>Models</span>
+                <strong>{formatNumber(data.models)}</strong>
+              </div>
+              <div className="row between">
+                <span className="muted" style={{ fontSize: 12.5 }}>Active keys</span>
+                <strong>{formatNumber(data.activeKeys)}</strong>
+              </div>
+              <div className="row between">
+                <span className="muted" style={{ fontSize: 12.5 }}>Failures</span>
+                <strong style={{ color: data.failures > 0 ? "var(--bad)" : "var(--good)" }}>{formatNumber(data.failures)}</strong>
+              </div>
+            </div>
+            <div className="divider" style={{ margin: "14px 0" }} />
+            <div className="row" style={{ gap: 8 }}>
+              <Button size="sm" onClick={() => onNavigate?.("providers")}>
+                <Icon name="plus" size={14} /> Provider
+              </Button>
+              <Button size="sm" variant="ghost" onClick={() => onNavigate?.("keys")}>
+                <Icon name="keys" size={14} /> API key
+              </Button>
+            </div>
+          </div>
         </div>
-        <Badge tone={data.failures === 0 ? "good" : "warn"}>
-          <span className="dot" /> {data.failures === 0 ? "All systems nominal" : `${data.failures} failed requests`}
-        </Badge>
+      </section>
+
+      {fresh && (
+        <Card title="Finish the setup" subtitle="Three steps until the gateway routes real traffic.">
+          <div className="stack" style={{ gap: 10 }}>
+            {[
+              { step: "01", title: "Add a provider", body: "Pick one of 50 presets and paste an upstream key.", page: "providers" },
+              { step: "02", title: "Confirm models", body: "Discovery fills the catalog, or keep the seeded models.", page: "models" },
+              { step: "03", title: "Create a client key", body: "Hand out sk_gr_ keys with quotas and rate limits.", page: "keys" },
+            ].map((item) => (
+              <div key={item.step} className="row between" style={{ padding: "10px 0", borderBottom: "1px solid var(--border-subtle)" }}>
+                <div className="row" style={{ gap: 12 }}>
+                  <span className="mono faint">{item.step}</span>
+                  <div>
+                    <strong style={{ fontSize: 13 }}>{item.title}</strong>
+                    <div className="muted" style={{ fontSize: 12 }}>{item.body}</div>
+                  </div>
+                </div>
+                <Button size="sm" variant="ghost" onClick={() => onNavigate?.(item.page)}>
+                  Open <Icon name="external" size={13} />
+                </Button>
+              </div>
+            ))}
+          </div>
+        </Card>
+      )}
+
+      {data.activeKeys === 0 && (
+        <div className="banner banner-bad" role="status">
+          <Icon name="alert" size={16} />
+          <div>
+            <strong>No active API key — every request is being rejected.</strong>
+            <div className="muted" style={{ fontSize: 12.5 }}>
+              Create a client key, then send a request through <span className="mono">/v1/chat/completions</span> to start collecting traffic.
+            </div>
+          </div>
+          <Button size="sm" onClick={() => onNavigate?.("keys")}>Create key</Button>
+        </div>
+      )}
+
+      <div className="grid cols-4 stagger">
+        <Stat
+          label="Requests"
+          value={<AnimatedNumber value={data.requests} format={formatNumber} />}
+          hint={`${formatNumber(data.successes)} ok · ${formatNumber(data.failures)} failed`}
+        />
+        <Stat
+          label="Success rate"
+          value={`${successRate.toFixed(1)}%`}
+          hint={data.requests === 0 ? "No traffic yet" : `over ${formatNumber(data.requests)} requests`}
+        />
+        <Stat
+          label="Spend"
+          value={`$${data.costUsd.toFixed(2)}`}
+          hint={`${formatNumber(data.tokens)} tokens billed`}
+        />
+        <Stat
+          label="Avg latency"
+          value={<><AnimatedNumber value={data.avgLatencyMs} format={formatNumber} /> ms</>}
+          hint="All calls, including failures"
+        />
       </div>
 
-      <div className="grid cols-4">
-        <Card tight><Stat label="Requests" value={formatNumber(data.requests)} hint={`${successRate.toFixed(1)}% success`} /></Card>
-        <Card tight><Stat label="Avg latency" value={`${formatNumber(data.avgLatencyMs)} ms`} hint="Across all providers" /></Card>
-        <Card tight><Stat label="Tokens" value={formatNumber(data.tokens)} hint={`$${data.costUsd.toFixed(4)} estimated spend`} /></Card>
-        <Card tight><Stat label="Active keys" value={formatNumber(data.activeKeys)} hint={`${data.providers} providers · ${data.models} models`} /></Card>
-      </div>
+      {routing && (
+        <Card
+          title="Routing status"
+          subtitle="Default strategy and per-model overrides."
+          actions={<Button size="sm" onClick={() => onNavigate?.("routing")}>Configure</Button>}
+        >
+          <div className="row wrap" style={{ gap: 10, alignItems: "center" }}>
+            <Badge tone="info">default · {routing.defaultStrategy}</Badge>
+            <span className="muted" style={{ fontSize: 12.5 }}>
+              {routing.policies.length === 0
+                ? "No overrides — every request uses the default strategy."
+                : `${routing.policies.length} override${routing.policies.length === 1 ? "" : "s"} active`}
+            </span>
+          </div>
+        </Card>
+      )}
 
       <div className="grid cols-2">
         <Card title="Request volume" subtitle="Last 14 days">
-          <BarChart data={data.daily} labelKey="day" valueKey="requests" />
+          <BarChart data={daily} labelKey="day" valueKey="requests" />
         </Card>
         <Card title="Failures" subtitle="Last 14 days">
-          <BarChart data={data.daily} labelKey="day" valueKey="failures" />
+          <BarChart data={daily} labelKey="day" valueKey="failures" tone="bad" />
         </Card>
       </div>
 
@@ -80,21 +229,21 @@ export default function Overview() {
           ) : (
             <div className="table-wrap">
               <table>
-                <thead><tr><th>Provider</th><th>Accounts</th><th>Healthy</th><th className="right">Avg latency</th></tr></thead>
+                <thead><tr><th scope="col">Provider</th><th scope="col">Accounts</th><th scope="col">Healthy</th><th scope="col" className="right">Avg latency</th></tr></thead>
                 <tbody>
                   {data.providerHealth.map((row, index) => {
                     const accounts = Number(row.accounts ?? 0);
                     const healthy = Number(row.healthy_accounts ?? 0);
                     return (
                       <tr key={index}>
-                        <td>{String(row.provider_name ?? row.provider_id ?? "—")}</td>
-                        <td className="muted">{accounts}</td>
-                        <td>
+                        <td data-label="Provider">{String(row.provider_name ?? row.provider_id ?? "—")}</td>
+                        <td className="muted" data-label="Accounts">{accounts}</td>
+                        <td data-label="Healthy">
                           <Badge tone={healthy === accounts && accounts > 0 ? "good" : healthy > 0 ? "warn" : "bad"}>
                             {healthy}/{accounts}
                           </Badge>
                         </td>
-                        <td className="right mono">{row.avg_latency ? `${Math.round(Number(row.avg_latency))} ms` : "—"}</td>
+                        <td className="right mono" data-label="Avg latency">{row.avg_latency ? `${Math.round(Number(row.avg_latency))} ms` : "—"}</td>
                       </tr>
                     );
                   })}
@@ -109,16 +258,18 @@ export default function Overview() {
           ) : (
             <div className="table-wrap">
               <table>
-                <thead><tr><th>Time</th><th>Model</th><th>Provider</th><th className="right">Status</th></tr></thead>
+                <thead><tr><th scope="col">Time</th><th scope="col">Model</th><th scope="col">Provider</th><th scope="col" className="right">Status</th></tr></thead>
                 <tbody>
                   {data.recentRequests.map((row, index) => {
                     const status = Number(row.status ?? 0);
                     return (
                       <tr key={index}>
-                        <td className="muted nowrap">{formatDate(String(row.ts ?? ""))}</td>
-                        <td className="mono">{String(row.model ?? "—")}</td>
-                        <td className="muted">{String(row.provider_id ?? "—")}</td>
-                        <td className="right"><Badge tone={status < 400 ? "good" : "bad"}>{status}</Badge></td>
+                        <td className="muted nowrap" data-label="Time">{formatDate(String(row.ts ?? ""))}</td>
+                        <td className="mono nowrap" data-label="Model">{String(row.model ?? "—")}</td>
+                        <td className="muted nowrap" data-label="Provider">
+                          {row.provider_id ? providerNames[String(row.provider_id)] ?? `${String(row.provider_id).slice(0, 8)}…` : "—"}
+                        </td>
+                        <td className="right" data-label="Status"><Badge tone={status < 400 ? "good" : "bad"}>{status}</Badge></td>
                       </tr>
                     );
                   })}

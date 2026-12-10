@@ -365,14 +365,53 @@ export function buildDiscoveryRequest(
   return { url, init: { method: "GET", headers } };
 }
 
-export function parseDiscoveryResponse(definition: ProviderDefinition, json: unknown): string[] {
+export interface DiscoveredModel {
+  id: string;
+  displayName?: string;
+  contextTokens?: number;
+  inputCostPerMTok?: number;
+  outputCostPerMTok?: number;
+}
+
+function perMillion(value: unknown): number | undefined {
+  const price = Number(value);
+  return Number.isFinite(price) && price >= 0 ? Math.round(price * 1e6 * 1e4) / 1e4 : undefined;
+}
+
+/**
+ * Reads the metadata providers actually publish (OpenRouter reports context_length and
+ * per-token pricing, Gemini reports inputTokenLimit) so the catalog is not a wall of 8k rows.
+ */
+export function parseDiscoveryModels(definition: ProviderDefinition, json: unknown): DiscoveredModel[] {
   const obj = (json ?? {}) as Record<string, unknown>;
   if (definition.protocol === "gemini") {
     const models = (obj.models as Array<Record<string, unknown>> | undefined) ?? [];
-    return models.map((m) => String(m.name ?? "").replace(/^models\//, "")).filter(Boolean);
+    return models
+      .map((m) => ({
+        id: String(m.name ?? "").replace(/^models\//, ""),
+        displayName: typeof m.displayName === "string" ? m.displayName : undefined,
+        contextTokens: Number(m.inputTokenLimit) > 0 ? Number(m.inputTokenLimit) : undefined,
+      }))
+      .filter((m) => m.id);
   }
   const data = (obj.data as Array<Record<string, unknown>> | undefined) ?? [];
-  return data.map((m) => String(m.id ?? "")).filter(Boolean);
+  return data
+    .map((m) => {
+      const pricing = (m.pricing ?? {}) as Record<string, unknown>;
+      const context = Number(m.context_length ?? m.context_window ?? 0);
+      return {
+        id: String(m.id ?? ""),
+        displayName: typeof m.name === "string" ? m.name : undefined,
+        contextTokens: context > 0 ? context : undefined,
+        inputCostPerMTok: perMillion(pricing.prompt),
+        outputCostPerMTok: perMillion(pricing.completion),
+      };
+    })
+    .filter((m) => m.id);
+}
+
+export function parseDiscoveryResponse(definition: ProviderDefinition, json: unknown): string[] {
+  return parseDiscoveryModels(definition, json).map((model) => model.id);
 }
 
 export function upstreamError(message: string, status: number) {

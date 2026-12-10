@@ -1,15 +1,16 @@
-import { useCallback, useEffect, useState } from "react";
+import { Suspense, lazy, useCallback, useEffect, useState } from "react";
 import { ApiError, api, setCsrf } from "./api";
-import { Button, Card, Field, Spinner, useToast } from "./ui";
-import Overview from "./pages/Overview";
-import ApiKeys from "./pages/ApiKeys";
-import Providers from "./pages/Providers";
-import Models from "./pages/Models";
-import Routing from "./pages/Routing";
-import Combos from "./pages/Combos";
-import Analytics from "./pages/Analytics";
-import Logs from "./pages/Logs";
-import Settings from "./pages/Settings";
+import { Badge, Button, ErrorBoundary, Field, Icon, Skeleton, Spinner, useToast } from "./ui";
+
+const Overview = lazy(() => import("./pages/Overview"));
+const ApiKeys = lazy(() => import("./pages/ApiKeys"));
+const Providers = lazy(() => import("./pages/Providers"));
+const Models = lazy(() => import("./pages/Models"));
+const Routing = lazy(() => import("./pages/Routing"));
+const Combos = lazy(() => import("./pages/Combos"));
+const Analytics = lazy(() => import("./pages/Analytics"));
+const Logs = lazy(() => import("./pages/Logs"));
+const Settings = lazy(() => import("./pages/Settings"));
 
 export interface AuthStatus {
   initialized: boolean;
@@ -19,44 +20,90 @@ export interface AuthStatus {
   environment: string;
 }
 
-const NAV = [
+type PageId =
+  | "overview"
+  | "keys"
+  | "logs"
+  | "analytics"
+  | "providers"
+  | "models"
+  | "routing"
+  | "combos"
+  | "settings";
+
+interface NavItem { id: PageId; label: string; icon: string; hint: string }
+
+const NAV: Array<{ group: string; items: NavItem[] }> = [
   { group: "Operate", items: [
-    { id: "overview", label: "Overview" },
-    { id: "keys", label: "API Keys" },
-    { id: "logs", label: "Logs" },
-    { id: "analytics", label: "Analytics" },
+    { id: "overview", label: "Overview", icon: "overview", hint: "Traffic, health, spend" },
+    { id: "keys", label: "API Keys", icon: "keys", hint: "Client credentials and quotas" },
+    { id: "logs", label: "Logs", icon: "logs", hint: "Per-request history" },
+    { id: "analytics", label: "Analytics", icon: "analytics", hint: "Usage over time" },
   ]},
   { group: "Configure", items: [
-    { id: "providers", label: "Providers" },
-    { id: "models", label: "Models" },
-    { id: "routing", label: "Routing" },
-    { id: "combos", label: "Combos" },
+    { id: "providers", label: "Providers", icon: "providers", hint: "Upstream accounts" },
+    { id: "models", label: "Models", icon: "models", hint: "Catalog and pricing" },
+    { id: "routing", label: "Routing", icon: "routing", hint: "Strategy and fallbacks" },
+    { id: "combos", label: "Combos", icon: "combos", hint: "Model groups" },
   ]},
   { group: "System", items: [
-    { id: "settings", label: "Settings" },
+    { id: "settings", label: "Settings", icon: "settings", hint: "Retention and backups" },
   ]},
-] as const;
+];
 
-type PageId = (typeof NAV)[number]["items"][number]["id"];
+const PAGES = NAV.flatMap((section) => section.items);
+const TITLES: Record<PageId, { title: string; hint: string }> = Object.fromEntries(
+  PAGES.map((item) => [item.id, { title: item.label, hint: item.hint }]),
+) as Record<PageId, { title: string; hint: string }>;
+
+function useTheme() {
+  const [theme, setTheme] = useState<"light" | "dark">(() => {
+    const stored = localStorage.getItem("gr-theme");
+    if (stored === "light" || stored === "dark") return stored;
+    return window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+  });
+  useEffect(() => {
+    document.documentElement.dataset.theme = theme;
+    localStorage.setItem("gr-theme", theme);
+  }, [theme]);
+  return { theme, toggle: () => setTheme((current) => (current === "dark" ? "light" : "dark")) };
+}
 
 export default function App() {
   const [status, setStatus] = useState<AuthStatus | null>(null);
-  const [page, setPage] = useState<PageId>("overview");
+  const [page, setPage] = useState<PageId>(() => {
+    const hash = window.location.hash.replace("#", "");
+    return PAGES.some((item) => item.id === hash) ? (hash as PageId) : "overview";
+  });
+  const [navOpen, setNavOpen] = useState(false);
+  const { theme, toggle } = useTheme();
   const toast = useToast();
 
   const refreshStatus = useCallback(async () => {
     try {
-      const next = await api.get<AuthStatus>("/admin/api/auth/status");
-      setStatus(next);
+      setStatus(await api.get<AuthStatus>("/admin/api/auth/status"));
     } catch (error) {
       toast.push(error instanceof Error ? error.message : "Failed to reach the gateway", "bad");
       setStatus({ initialized: true, authenticated: false, email: null, bootstrapEnabled: false, environment: "unknown" });
     }
   }, [toast]);
 
+  useEffect(() => { void refreshStatus(); }, [refreshStatus]);
+
   useEffect(() => {
-    void refreshStatus();
-  }, [refreshStatus]);
+    window.location.hash = page;
+    window.scrollTo({ top: 0 });
+    setNavOpen(false);
+  }, [page]);
+
+  useEffect(() => {
+    const onHashChange = () => {
+      const next = window.location.hash.replace("#", "");
+      if (PAGES.some((item) => item.id === next)) setPage(next as PageId);
+    };
+    window.addEventListener("hashchange", onHashChange);
+    return () => window.removeEventListener("hashchange", onHashChange);
+  }, []);
 
   if (!status) {
     return (
@@ -66,13 +113,8 @@ export default function App() {
     );
   }
 
-  if (!status.initialized) {
-    return <Bootstrap onDone={refreshStatus} />;
-  }
-
-  if (!status.authenticated) {
-    return <Login onDone={refreshStatus} />;
-  }
+  if (!status.initialized) return <Bootstrap onDone={refreshStatus} />;
+  if (!status.authenticated) return <Login onDone={refreshStatus} />;
 
   const logout = async () => {
     try {
@@ -84,8 +126,10 @@ export default function App() {
   };
 
   return (
-    <div className="shell">
-      <aside className="sidebar">
+    <div className={`shell${navOpen ? " nav-open" : ""}`}>
+      <a className="skip-link" href="#main">Skip to content</a>
+      <div className="scrim" onClick={() => setNavOpen(false)} aria-hidden="true" />
+      <aside className="sidebar" aria-label="Primary navigation">
         <div className="brand">
           <div className="brand-mark" />
           <div>
@@ -93,7 +137,7 @@ export default function App() {
             <div className="brand-sub">Control Plane</div>
           </div>
         </div>
-        <nav className="nav" aria-label="Primary">
+        <nav className="nav">
           {NAV.map((section) => (
             <div key={section.group}>
               <div className="nav-group">{section.group}</div>
@@ -104,6 +148,7 @@ export default function App() {
                   onClick={() => setPage(item.id)}
                   aria-current={page === item.id ? "page" : undefined}
                 >
+                  <Icon name={item.icon} />
                   {item.label}
                 </button>
               ))}
@@ -111,24 +156,68 @@ export default function App() {
           ))}
         </nav>
         <div className="sidebar-foot">
-          <div className="row between">
-            <span className="mono">{status.email}</span>
-            <button className="btn ghost sm" onClick={logout}>Sign out</button>
-          </div>
-          <div style={{ marginTop: 8 }}>env: {status.environment}</div>
+          <span className="mono" title={status.email ?? ""}>{status.email}</span>
         </div>
       </aside>
-      <main className="main">
-        {page === "overview" && <Overview />}
-        {page === "keys" && <ApiKeys />}
-        {page === "providers" && <Providers />}
-        {page === "models" && <Models />}
-        {page === "routing" && <Routing />}
-        {page === "combos" && <Combos />}
-        {page === "analytics" && <Analytics />}
-        {page === "logs" && <Logs />}
-        {page === "settings" && <Settings onStatusChange={refreshStatus} />}
-      </main>
+
+      <div className="main">
+        <div className="mobile-bar">
+          <Button variant="ghost" size="sm" aria-label="Open navigation" aria-expanded={navOpen} onClick={() => setNavOpen(true)}>
+            <Icon name="menu" size={18} />
+          </Button>
+          <div className="brand-mark" style={{ width: 22, height: 22 }} />
+          <strong style={{ fontSize: 14 }}>{TITLES[page].title}</strong>
+          <span className="topbar-spacer" />
+          <Button variant="ghost" size="sm" aria-label="Toggle theme" onClick={toggle}>
+            <Icon name={theme === "dark" ? "sun" : "moon"} size={16} />
+          </Button>
+        </div>
+
+        <header className="topbar">
+          <span className="topbar-hint">{TITLES[page].hint}</span>
+          <div className="topbar-spacer" />
+          <Badge tone={status.environment === "production" ? "good" : "default"}>
+            <span className="dot" /> {status.environment}
+          </Badge>
+          <Button variant="ghost" size="sm" aria-label="Toggle colour theme" onClick={toggle} title="Toggle theme">
+            <Icon name={theme === "dark" ? "sun" : "moon"} size={16} />
+          </Button>
+          <Button variant="ghost" size="sm" onClick={logout}>Sign out</Button>
+        </header>
+
+        <main className="content" id="main">
+          <Suspense fallback={<PageSkeleton />}>
+            <ErrorBoundary resetKey={page}>
+            <div className="page" key={page}>
+              {page === "overview" && <Overview onNavigate={(next) => setPage(next as PageId)} />}
+              {page === "keys" && <ApiKeys />}
+              {page === "providers" && <Providers />}
+              {page === "models" && <Models />}
+              {page === "routing" && <Routing />}
+              {page === "combos" && <Combos />}
+              {page === "analytics" && <Analytics />}
+              {page === "logs" && <Logs />}
+              {page === "settings" && <Settings onStatusChange={refreshStatus} />}
+            </div>
+            </ErrorBoundary>
+          </Suspense>
+        </main>
+      </div>
+    </div>
+  );
+}
+
+function PageSkeleton() {
+  return (
+    <div className="stack">
+      <div className="stack" style={{ gap: 8 }}>
+        <Skeleton height={12} width={90} />
+        <Skeleton height={28} width={220} />
+      </div>
+      <div className="grid cols-4">
+        {[0, 1, 2, 3].map((i) => <Skeleton key={i} height={92} />)}
+      </div>
+      <Skeleton height={280} />
     </div>
   );
 }
@@ -146,11 +235,7 @@ function Bootstrap({ onDone }: { onDone: () => Promise<void> }) {
     setBusy(true);
     setError(null);
     try {
-      const result = await api.post<{ csrfToken: string }>("/admin/api/auth/bootstrap", {
-        email,
-        password,
-        bootstrapToken: token,
-      });
+      const result = await api.post<{ csrfToken: string }>("/admin/api/auth/bootstrap", { email, password, bootstrapToken: token });
       setCsrf(result.csrfToken);
       toast.push("Administrator created. Welcome to GlitchRoute.", "good");
       await onDone();
@@ -163,28 +248,32 @@ function Bootstrap({ onDone }: { onDone: () => Promise<void> }) {
 
   return (
     <div className="auth-wrap">
-      <Card title="First-run setup" subtitle="Create the single administrator account for this installation.">
+      <div className="card">
         <div className="auth-logo">
           <div className="brand-mark" />
           <div>
             <div className="brand-name">GlitchRoute</div>
-            <div className="brand-sub">Cloudflare-native AI gateway</div>
+            <div className="brand-sub">First-run setup</div>
           </div>
         </div>
+        <h1 style={{ fontSize: 20, marginBottom: 6 }}>Create the administrator</h1>
+        <p className="muted" style={{ fontSize: 13, marginBottom: 18 }}>
+          One administrator owns this installation. The bootstrap token is the Worker secret you configured.
+        </p>
         <form className="stack" onSubmit={submit}>
-          <Field label="Administrator email">
-            <input className="input" type="email" required value={email} onChange={(e) => setEmail(e.target.value)} placeholder="admin@example.com" />
+          <Field label="Email">
+            <input className="input" type="email" required autoComplete="username" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="admin@example.com" />
           </Field>
           <Field label="Password" hint="Minimum 12 characters. Stored as PBKDF2-SHA256.">
-            <input className="input" type="password" required minLength={12} value={password} onChange={(e) => setPassword(e.target.value)} />
+            <input className="input" type="password" required minLength={12} autoComplete="new-password" value={password} onChange={(e) => setPassword(e.target.value)} />
           </Field>
-          <Field label="Bootstrap token" hint="The BOOTSTRAP_TOKEN Worker secret you configured.">
+          <Field label="Bootstrap token">
             <input className="input" type="password" required value={token} onChange={(e) => setToken(e.target.value)} />
           </Field>
           {error && <div className="badge bad">{error}</div>}
           <Button variant="primary" disabled={busy} type="submit">{busy ? <Spinner /> : "Create administrator"}</Button>
         </form>
-      </Card>
+      </div>
     </div>
   );
 }
@@ -214,7 +303,7 @@ function Login({ onDone }: { onDone: () => Promise<void> }) {
 
   return (
     <div className="auth-wrap">
-      <Card title="Sign in" subtitle="Administrator access to the GlitchRoute control plane.">
+      <div className="card">
         <div className="auth-logo">
           <div className="brand-mark" />
           <div>
@@ -222,17 +311,19 @@ function Login({ onDone }: { onDone: () => Promise<void> }) {
             <div className="brand-sub">Control Plane</div>
           </div>
         </div>
+        <h1 style={{ fontSize: 20, marginBottom: 6 }}>Sign in</h1>
+        <p className="muted" style={{ fontSize: 13, marginBottom: 18 }}>Administrator access to the gateway control plane.</p>
         <form className="stack" onSubmit={submit}>
           <Field label="Email">
-            <input className="input" type="email" required value={email} onChange={(e) => setEmail(e.target.value)} />
+            <input className="input" type="email" required autoComplete="username" value={email} onChange={(e) => setEmail(e.target.value)} />
           </Field>
           <Field label="Password">
-            <input className="input" type="password" required value={password} onChange={(e) => setPassword(e.target.value)} />
+            <input className="input" type="password" required autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} />
           </Field>
           {error && <div className="badge bad">{error}</div>}
           <Button variant="primary" disabled={busy} type="submit">{busy ? <Spinner /> : "Sign in"}</Button>
         </form>
-      </Card>
+      </div>
     </div>
   );
 }

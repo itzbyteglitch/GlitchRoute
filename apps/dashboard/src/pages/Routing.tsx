@@ -10,6 +10,26 @@ interface Policy {
   enabled: boolean;
 }
 
+interface PreviewPick {
+  provider?: string;
+  account?: string;
+  model?: string;
+  priority?: number;
+  weight?: number;
+  latencyMs?: number | null;
+  healthy?: boolean;
+  reason?: string;
+}
+interface PreviewResult {
+  requested: string;
+  kind: string;
+  strategy: string;
+  label: string;
+  aliasNote: string | null;
+  candidates: number;
+  eligible: number;
+  picks: PreviewPick[];
+}
 const STRATEGY_NOTES: Record<string, string> = {
   auto: "Rules + composite score across capability, cost, health, latency and quota.",
   "cache-optimized": "Prefers accounts with the highest observed cache hit rate.",
@@ -43,6 +63,10 @@ export default function Routing() {
   const [loading, setLoading] = useState(true);
   const [scope, setScope] = useState("model");
   const [target, setTarget] = useState("");
+  const [previewModel, setPreviewModel] = useState("");
+  const [previewTokens, setPreviewTokens] = useState(1000);
+  const [preview, setPreview] = useState<PreviewResult | null>(null);
+  const [previewLoading, setPreviewLoading] = useState(false);
   const [strategy, setStrategy] = useState("auto");
   const [deleting, setDeleting] = useState<Policy | null>(null);
 
@@ -86,18 +110,67 @@ export default function Routing() {
     }
   };
 
+  const runPreview = async (event: React.FormEvent) => {
+    event.preventDefault();
+    setPreviewLoading(true);
+    try {
+      const params = new URLSearchParams({ model: previewModel.trim() || "auto", tokens: String(previewTokens) });
+      setPreview(await api.get<PreviewResult>(`/admin/api/routing/preview?${params.toString()}`));
+    } catch (error) {
+      toast.push(error instanceof Error ? error.message : "Preview failed", "bad");
+    } finally {
+      setPreviewLoading(false);
+    }
+  };
+
   if (loading) return <div className="row"><Spinner /><span className="muted">Loading routing…</span></div>;
 
   return (
     <div className="stack">
       <div className="page-head">
         <div>
-          <div className="eyebrow">Policy</div>
           <h1>Routing</h1>
           <p>The default strategy applies to every request; per-model policies override it. Combos may declare their own strategy.</p>
         </div>
         <Badge tone="info">default: {defaultStrategy}</Badge>
       </div>
+
+      <Card title="Routing preview" subtitle="Resolve a model exactly the way the gateway would, without sending a request.">
+        <form className="row wrap" onSubmit={runPreview} style={{ gap: 10 }}>
+          <input className="input" style={{ maxWidth: 260 }} value={previewModel} onChange={(e) => setPreviewModel(e.target.value)} placeholder="model, combo or auto" />
+          <input className="input mono" style={{ width: 130 }} type="number" min={1} value={previewTokens} onChange={(e) => setPreviewTokens(Number(e.target.value) || 1)} aria-label="Estimated prompt tokens" />
+          <Button type="submit" disabled={previewLoading}>{previewLoading ? "Resolving…" : "Preview"}</Button>
+        </form>
+        {preview && (
+          <div className="stack" style={{ marginTop: 12 }}>
+            <div className="row wrap" style={{ gap: 8 }}>
+              <Badge tone="info">{preview.kind}</Badge>
+              <Badge>{preview.strategy}</Badge>
+              <span className="faint" style={{ fontSize: 12 }}>
+                {preview.candidates} candidates · {preview.eligible} eligible at {previewTokens.toLocaleString()} tokens
+              </span>
+            </div>
+            {preview.aliasNote && <p className="inline-note">{preview.aliasNote}</p>}
+            {preview.picks.length === 0 ? (
+              <Empty title="Nothing eligible">No enabled account can serve this model. Add a provider account or relax the strategy.</Empty>
+            ) : (
+              <ol className="preview-list">
+                {preview.picks.map((pick, index) => (
+                  <li key={index}>
+                    {pick.reason ? <span className="muted">{pick.reason}</span> : (
+                      <>
+                        <span className="mono">{pick.model}</span>
+                        <span className="faint"> · {pick.provider} / {pick.account}</span>
+                        <span className="faint" style={{ fontSize: 12 }}> · priority {pick.priority} · weight {pick.weight}{pick.latencyMs ? ` · ${pick.latencyMs} ms` : ""}{pick.healthy ? "" : " · unhealthy"}</span>
+                      </>
+                    )}
+                  </li>
+                ))}
+              </ol>
+            )}
+          </div>
+        )}
+      </Card>
 
       <div className="grid cols-2">
         <Card title="Default strategy" subtitle="Used when a model or combo has no override.">
@@ -126,18 +199,20 @@ export default function Routing() {
                 {strategies.map((name) => <option key={name} value={name}>{name}</option>)}
               </select>
             </Field>
-            <Button variant="primary" type="submit">Save policy</Button>
+            <div className="row right">
+              <Button variant="primary" type="submit">Save policy</Button>
+            </div>
           </form>
         </Card>
       </div>
 
       <Card title="Active policies" subtitle={`${policies.length} configured`}>
         {policies.length === 0 ? (
-          <Empty title="No overrides">The default strategy applies to every request.</Empty>
+          <Empty compact title="No overrides">The default strategy applies to every request.</Empty>
         ) : (
           <div className="table-wrap">
             <table>
-              <thead><tr><th>Scope</th><th>Target</th><th>Strategy</th><th>Status</th><th className="right">Actions</th></tr></thead>
+              <thead><tr><th scope="col">Scope</th><th scope="col">Target</th><th scope="col">Strategy</th><th scope="col">Status</th><th scope="col" className="right">Actions</th></tr></thead>
               <tbody>
                 {policies.map((policy) => (
                   <tr key={policy.id}>
@@ -157,11 +232,11 @@ export default function Routing() {
       </Card>
 
       <Card title="Strategy reference" subtitle="Semantics implemented by the routing engine.">
-        <div className="grid cols-2">
+        <div className="grid cols-2" style={{ gap: "10px 28px" }}>
           {strategies.map((name) => (
-            <div key={name} className="row" style={{ alignItems: "flex-start", gap: 10 }}>
-              <span className="mono" style={{ minWidth: 150 }}>{name}</span>
-              <span className="muted" style={{ fontSize: 12.5 }}>{STRATEGY_NOTES[name] ?? "—"}</span>
+            <div key={name} style={{ paddingBottom: 10, borderBottom: "1px solid var(--border-subtle)" }}>
+              <div className="mono" style={{ color: "var(--ink)" }}>{name}</div>
+              <div className="muted" style={{ fontSize: 12.5, marginTop: 2 }}>{STRATEGY_NOTES[name] ?? "—"}</div>
             </div>
           ))}
         </div>

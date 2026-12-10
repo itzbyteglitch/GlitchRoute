@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { api, formatNumber } from "../api";
+import { padDays } from "../lib/series";
 import { BarChart, Badge, Card, Empty, Spinner, Stat } from "../ui";
 
 interface AnalyticsData {
@@ -45,12 +46,15 @@ export default function Analytics() {
     { requests: 0, successes: 0, failures: 0, tokens: 0, latency: 0 },
   );
   const avgLatency = totals.requests > 0 ? totals.latency / totals.requests : 0;
+  const successSeries = padDays(data?.daily ?? [], days).map((row) => {
+    const requests = Number(row.requests ?? 0);
+    return { day: row.day, rate: requests > 0 ? Number(((Number(row.successes ?? 0) / requests) * 100).toFixed(1)) : 0 };
+  });
 
   return (
     <div className="stack">
       <div className="page-head">
         <div>
-          <div className="eyebrow">Insights</div>
           <h1>Analytics</h1>
           <p>Aggregated from D1 usage summaries — no per-chunk writes during streaming.</p>
         </div>
@@ -67,29 +71,47 @@ export default function Analytics() {
       ) : (
         <>
           <div className="grid cols-4">
-            <Card tight><Stat label="Requests" value={formatNumber(totals.requests)} /></Card>
-            <Card tight><Stat label="Success" value={formatNumber(totals.successes)} hint={totals.requests ? `${((totals.successes / totals.requests) * 100).toFixed(1)}%` : "—"} /></Card>
-            <Card tight><Stat label="Failures" value={formatNumber(totals.failures)} /></Card>
-            <Card tight><Stat label="Avg latency" value={`${Math.round(avgLatency)} ms`} hint={`${formatNumber(totals.tokens)} tokens`} /></Card>
+            <Stat label="Requests" value={formatNumber(totals.requests)} />
+            <Stat label="Success" value={formatNumber(totals.successes)} hint={totals.requests ? `${((totals.successes / totals.requests) * 100).toFixed(1)}% of requests` : "—"} />
+            <Stat label="Failures" value={formatNumber(totals.failures)} />
+            <Stat label="Avg latency" value={`${Math.round(avgLatency)} ms`} hint={`${formatNumber(totals.tokens)} tokens billed`} />
           </div>
 
-          <Card title="Requests per day">
-            <BarChart data={data.daily} labelKey="day" valueKey="requests" />
-          </Card>
+          <div className="grid cols-2">
+            <Card title="Requests per day">
+              <BarChart data={padDays(data.daily, days)} labelKey="day" valueKey="requests" />
+            </Card>
+            <Card title="Failures per day">
+              <BarChart data={padDays(data.daily, days)} labelKey="day" valueKey="failures" tone="bad" />
+            </Card>
+          </div>
+
+          <div className="grid cols-2">
+            <Card title="Tokens per day">
+              <BarChart data={padDays(data.daily, days)} labelKey="day" valueKey="tokens" />
+            </Card>
+            <Card title="Success rate per day (%)">
+              <BarChart data={successSeries} labelKey="day" valueKey="rate" unit="%" />
+            </Card>
+          </div>
 
           <div className="grid cols-2">
             <Card title="By provider">
               {data.byProvider.length === 0 ? <Empty title="No provider usage yet" /> : (
                 <div className="table-wrap">
                   <table>
-                    <thead><tr><th>Provider</th><th>Requests</th><th>Failures</th><th className="right">Tokens</th></tr></thead>
+                    <thead><tr><th scope="col">Provider</th><th scope="col">Requests</th><th scope="col">Failures</th><th scope="col" className="right">Tokens</th></tr></thead>
                     <tbody>
                       {data.byProvider.map((row, index) => (
                         <tr key={index}>
-                          <td className="mono">{String(row.provider_id ?? "—")}</td>
-                          <td className="mono">{formatNumber(Number(row.requests ?? 0))}</td>
-                          <td>{Number(row.failures ?? 0) > 0 ? <Badge tone="bad">{Number(row.failures)}</Badge> : <Badge tone="good">0</Badge>}</td>
-                          <td className="right mono">{formatNumber(Number(row.tokens ?? 0))}</td>
+                          <td data-label="Provider">
+                            {row.provider_name ? String(row.provider_name) : (
+                              <span className="muted" title={String(row.provider_id ?? "")}>Removed · {String(row.provider_id ?? "—").slice(0, 8)}</span>
+                            )}
+                          </td>
+                          <td className="mono" data-label="Requests">{formatNumber(Number(row.requests ?? 0))}</td>
+                          <td data-label="Failures">{Number(row.failures ?? 0) > 0 ? <Badge tone="bad">{Number(row.failures)}</Badge> : <Badge tone="good">0</Badge>}</td>
+                          <td className="right mono" data-label="Tokens">{formatNumber(Number(row.tokens ?? 0))}</td>
                         </tr>
                       ))}
                     </tbody>
@@ -101,13 +123,13 @@ export default function Analytics() {
               {data.byModel.length === 0 ? <Empty title="No model usage yet" /> : (
                 <div className="table-wrap">
                   <table>
-                    <thead><tr><th>Model</th><th>Requests</th><th className="right">Tokens</th></tr></thead>
+                    <thead><tr><th scope="col">Model</th><th scope="col">Requests</th><th scope="col" className="right">Tokens</th></tr></thead>
                     <tbody>
                       {data.byModel.map((row, index) => (
                         <tr key={index}>
-                          <td className="mono">{String(row.model ?? "—")}</td>
-                          <td className="mono">{formatNumber(Number(row.requests ?? 0))}</td>
-                          <td className="right mono">{formatNumber(Number(row.tokens ?? 0))}</td>
+                          <td className="mono" data-label="Model">{String(row.model ?? "—")}</td>
+                          <td className="mono" data-label="Requests">{formatNumber(Number(row.requests ?? 0))}</td>
+                          <td className="right mono" data-label="Tokens">{formatNumber(Number(row.tokens ?? 0))}</td>
                         </tr>
                       ))}
                     </tbody>
@@ -121,13 +143,13 @@ export default function Analytics() {
             {data.byKey.length === 0 ? <Empty title="No key usage yet" /> : (
               <div className="table-wrap">
                 <table>
-                  <thead><tr><th>Key</th><th>Requests</th><th className="right">Tokens</th></tr></thead>
+                  <thead><tr><th scope="col">Key</th><th scope="col">Requests</th><th scope="col" className="right">Tokens</th></tr></thead>
                   <tbody>
                     {data.byKey.map((row, index) => (
                       <tr key={index}>
-                        <td>{String(row.name ?? row.key_id ?? "—")}</td>
-                        <td className="mono">{formatNumber(Number(row.requests ?? 0))}</td>
-                        <td className="right mono">{formatNumber(Number(row.tokens ?? 0))}</td>
+                        <td data-label="Key">{String(row.name ?? row.key_id ?? "—")}</td>
+                        <td className="mono" data-label="Requests">{formatNumber(Number(row.requests ?? 0))}</td>
+                        <td className="right mono" data-label="Tokens">{formatNumber(Number(row.tokens ?? 0))}</td>
                       </tr>
                     ))}
                   </tbody>

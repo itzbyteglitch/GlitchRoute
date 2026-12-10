@@ -38,9 +38,15 @@ export async function handleDataRoutes(
     const limit = Number(ctx.url.searchParams.get("limit") ?? 100);
     const status = ctx.url.searchParams.get("status");
     const providerId = ctx.url.searchParams.get("providerId");
+    const model = ctx.url.searchParams.get("model");
+    const keyId = ctx.url.searchParams.get("keyId");
+    const search = ctx.url.searchParams.get("search");
     const logs = await listLogs(env.DB, Number.isFinite(limit) ? limit : 100, {
       status: status ? Number(status) : undefined,
       providerId: providerId ?? undefined,
+      model: model ?? undefined,
+      keyId: keyId ?? undefined,
+      search: search ? search.slice(0, 120) : undefined,
     });
     return json({ logs });
   }

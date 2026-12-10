@@ -1,4 +1,4 @@
-import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
+import { Component, createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 
 type ToastKind = "good" | "bad" | "info";
 interface Toast { id: number; kind: ToastKind; message: string }
@@ -11,17 +11,15 @@ export function ToastProvider({ children }: { children: ReactNode }) {
   const push = useCallback((message: string, kind: ToastKind = "info") => {
     const id = Date.now() + Math.random();
     setToasts((current) => [...current, { id, kind, message }]);
-    setTimeout(() => setToasts((current) => current.filter((t) => t.id !== id)), 4200);
+    setTimeout(() => setToasts((current) => current.filter((t) => t.id !== id)), 3200);
   }, []);
   const value = useMemo(() => ({ push }), [push]);
   return (
     <ToastContext.Provider value={value}>
       {children}
-      <div className="toasts">
+      <div className="toasts" role="status" aria-live="polite">
         {toasts.map((toast) => (
-          <div key={toast.id} className={`toast ${toast.kind}`}>
-            {toast.message}
-          </div>
+          <div key={toast.id} className={`toast ${toast.kind}`}>{toast.message}</div>
         ))}
       </div>
     </ToastContext.Provider>
@@ -30,6 +28,60 @@ export function ToastProvider({ children }: { children: ReactNode }) {
 
 export function useToast() {
   return useContext(ToastContext);
+}
+
+const ICONS: Record<string, string> = {
+  overview: "M3 3h7v7H3zM14 3h7v4h-7zM14 11h7v10h-7zM3 14h7v7H3z",
+  keys: "M14 7a4 4 0 1 0-3.2 3.9L9 12.7V15H6.7v2.3H4.4V20H3v-3.6l7-7A4 4 0 0 0 14 7Zm1.5-1.5v.01",
+  logs: "M4 5h16M4 10h10M4 15h16M4 20h8",
+  analytics: "M4 20V9M10 20V4M16 20v-7M22 20H2",
+  providers: "M9 3v6M15 3v6M6 9h12v4a6 6 0 0 1-12 0zM12 19v2",
+  models: "M12 3 3 8l9 5 9-5-9-5ZM3 13l9 5 9-5M3 17l9 5 9-5",
+  routing: "M4 6h5l4 6 4-6h3M4 18h5l3-4.5M13 18h7",
+  combos: "M12 3l8 4.5v9L12 21l-8-4.5v-9zM12 12l8-4.5M12 12v9M12 12 4 7.5",
+  settings: "M4 7h10M18 7h2M4 17h4M12 17h8M16 4v6M8 14v6",
+  sun: "M12 4V2M12 22v-2M4 12H2M22 12h-2M6 6 4.5 4.5M19.5 19.5 18 18M18 6l1.5-1.5M4.5 19.5 6 18M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8Z",
+  moon: "M20 14.5A8.5 8.5 0 0 1 9.5 4a8.5 8.5 0 1 0 10.5 10.5Z",
+  menu: "M4 7h16M4 12h16M4 17h16",
+  close: "M6 6l12 12M18 6 6 18",
+  plus: "M12 5v14M5 12h14",
+  refresh: "M20 12a8 8 0 1 1-2.6-5.9M20 4v4h-4",
+  search: "M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14ZM16 16l4.5 4.5",
+  external: "M14 4h6v6M20 4l-8 8M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5",
+  alert: "M12 4 2.5 20h19L12 4ZM12 10v4M12 17.5v.01",
+};
+
+export function Icon({ name, size = 16 }: { name: keyof typeof ICONS | string; size?: number }) {
+  const path = ICONS[name] ?? ICONS.overview!;
+  return (
+    <svg viewBox="0 0 24 24" width={size} height={size} fill="none" stroke="currentColor" strokeWidth={1.6} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d={path} />
+    </svg>
+  );
+}
+
+export function IdChip({ value, label, short }: { value: string; label?: string; short?: number }) {
+  const [copied, setCopied] = useState(false);
+  const text = short ? value.slice(0, short) : value;
+  return (
+    <button
+      type="button"
+      className="id-chip mono"
+      title={`Copy ${label ?? "identifier"}: ${value}`}
+      onClick={async () => {
+        try {
+          await navigator.clipboard.writeText(value);
+          setCopied(true);
+          setTimeout(() => setCopied(false), 1200);
+        } catch {
+          setCopied(false);
+        }
+      }}
+    >
+      <span>{text}</span>
+      <span className="id-chip-icon" aria-hidden="true">{copied ? "copied" : "copy"}</span>
+    </button>
+  );
 }
 
 export function Card({ title, subtitle, actions, children, tight }: {
@@ -52,6 +104,23 @@ export function Card({ title, subtitle, actions, children, tight }: {
       )}
       {children}
     </section>
+  );
+}
+
+export function PageHeader({ title, description, actions }: {
+  eyebrow?: string;
+  title: string;
+  description?: ReactNode;
+  actions?: ReactNode;
+}) {
+  return (
+    <div className="page-head">
+      <div>
+        <h1>{title}</h1>
+        {description && <p>{description}</p>}
+      </div>
+      {actions && <div className="row">{actions}</div>}
+    </div>
   );
 }
 
@@ -82,15 +151,19 @@ export function Badge({ children, tone = "default" }: { children: ReactNode; ton
 }
 
 export function Spinner() {
-  return <span className="spinner" aria-label="Loading" />;
+  return <span className="spinner" role="status" aria-label="Loading" />;
 }
 
-export function Empty({ title, children, action }: { title: string; children?: ReactNode; action?: ReactNode }) {
+export function Skeleton({ height = 16, width = "100%" }: { height?: number; width?: number | string }) {
+  return <span className="skeleton" style={{ display: "block", height, width }} aria-hidden="true" />;
+}
+
+export function Empty({ title, children, action, compact }: { title: string; children?: ReactNode; action?: ReactNode; compact?: boolean }) {
   return (
-    <div className="empty">
+    <div className={compact ? "empty compact" : "empty"}>
       <h3>{title}</h3>
       {children && <p>{children}</p>}
-      {action && <div style={{ marginTop: 14 }}>{action}</div>}
+      {action && <div style={{ marginTop: 10 }}>{action}</div>}
     </div>
   );
 }
@@ -111,13 +184,13 @@ export function Modal({ title, children, onClose, wide }: {
   return (
     <div className="modal-backdrop" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
       <div className={`modal${wide ? " wide" : ""}`} role="dialog" aria-modal="true" aria-label={title}>
-        <div className="row between" style={{ marginBottom: 16 }}>
+        <div className="modal-head">
           <h2>{title}</h2>
           <Button variant="ghost" size="sm" onClick={onClose} aria-label="Close">
-            ✕
+            <Icon name="close" size={14} />
           </Button>
         </div>
-        {children}
+        <div className="modal-body">{children}</div>
       </div>
     </div>
   );
@@ -133,6 +206,35 @@ export function Stat({ label, value, hint }: { label: string; value: ReactNode; 
   );
 }
 
+export function AnimatedNumber({ value, format }: { value: number; format?: (n: number) => string }) {
+  const reduced = typeof window !== "undefined" && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const [shown, setShown] = useState(reduced ? value : 0);
+  const from = useRef(reduced ? value : 0);
+
+  useEffect(() => {
+    if (reduced) {
+      setShown(value);
+      return;
+    }
+    const start = performance.now();
+    const origin = from.current;
+    const delta = value - origin;
+    let frame = 0;
+    const tick = (now: number) => {
+      const t = Math.min(1, (now - start) / 520);
+      const eased = 1 - Math.pow(1 - t, 3);
+      setShown(origin + delta * eased);
+      if (t < 1) frame = requestAnimationFrame(tick);
+      else from.current = value;
+    };
+    frame = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(frame);
+  }, [value, reduced]);
+
+  const rounded = Math.abs(shown) >= 100 ? Math.round(shown) : Math.round(shown * 10) / 10;
+  return <>{format ? format(rounded) : rounded.toLocaleString()}</>;
+}
+
 export function Confirm({ title, message, confirmLabel = "Confirm", onConfirm, onClose, danger }: {
   title: string;
   message: string;
@@ -145,7 +247,7 @@ export function Confirm({ title, message, confirmLabel = "Confirm", onConfirm, o
   return (
     <Modal title={title} onClose={onClose}>
       <p className="muted" style={{ marginBottom: 18 }}>{message}</p>
-      <div className="row" style={{ justifyContent: "flex-end" }}>
+      <div className="row right">
         <Button variant="ghost" onClick={onClose}>Cancel</Button>
         <Button
           variant={danger ? "danger" : "primary"}
@@ -167,30 +269,113 @@ export function Confirm({ title, message, confirmLabel = "Confirm", onConfirm, o
   );
 }
 
-export function BarChart({ data, labelKey, valueKey }: {
+export function Sparkline({ values, height = 64, label }: { values: number[]; height?: number; label?: string }) {
+  if (values.length === 0) return null;
+  const max = Math.max(1, ...values);
+  const series = values.length === 1 ? [values[0]!, values[0]!] : values;
+  const step = 100 / (series.length - 1);
+  const points = series.map((value, index) => [index * step, 100 - (value / max) * 88 - 6] as const);
+  const line = points.map(([x, y], index) => `${index === 0 ? "M" : "L"}${x.toFixed(2)},${y.toFixed(2)}`).join(" ");
+  const area = `${line} L100,100 L0,100 Z`;
+  return (
+    <svg
+      viewBox="0 0 100 100"
+      preserveAspectRatio="none"
+      style={{ width: "100%", height, display: "block", overflow: "visible" }}
+      role="img"
+      aria-label={label ?? "Trend"}
+    >
+      <defs>
+        <linearGradient id="spark-fill" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" stopColor="var(--accent)" stopOpacity="0.55" />
+          <stop offset="100%" stopColor="var(--accent)" stopOpacity="0" />
+        </linearGradient>
+      </defs>
+      <path d={area} fill="url(#spark-fill)" />
+      <path
+        d={line}
+        fill="none"
+        stroke="var(--ink)"
+        strokeWidth="1.6"
+        vectorEffect="non-scaling-stroke"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        pathLength={1}
+        style={{ strokeDasharray: 1, animation: "spark-draw 900ms var(--ease) both" }}
+      />
+    </svg>
+  );
+}
+
+export function BarChart({ data, labelKey, valueKey, tone = "good", unit = "" }: {
   data: Array<Record<string, unknown>>;
   labelKey: string;
   valueKey: string;
+  tone?: "good" | "bad";
+  unit?: string;
 }) {
   const values = data.map((row) => Number(row[valueKey] ?? 0));
   const max = Math.max(1, ...values);
   if (data.length === 0) return <div className="empty">No data yet</div>;
+  const total = values.reduce((sum, value) => sum + value, 0);
+  const peak = values.indexOf(Math.max(...values));
+  const short = (value: unknown) => String(value ?? "").replace(/^\d{4}-/, "");
   return (
-    <div>
-      <div className="bar-chart">
-        {data.map((row, index) => (
-          <div
-            key={index}
-            className="bar"
-            style={{ height: `${Math.max(3, (values[index]! / max) * 100)}%` }}
-            title={`${String(row[labelKey])}: ${values[index]}`}
-          />
-        ))}
+    <div className="chart">
+      <div className="chart-scale">
+        <span>{max}{unit}</span>
+        <span>0</span>
       </div>
-      <div className="bar-legend">
-        <span>{String(data[0]?.[labelKey] ?? "")}</span>
-        <span>{String(data[data.length - 1]?.[labelKey] ?? "")}</span>
+      <div className="chart-body">
+        <div className={`bar-chart ${tone}`} role="img" aria-label={`${valueKey} by ${labelKey}`}>
+          {data.map((row, index) => (
+            <div
+              key={index}
+              className={`bar${values[index] === 0 ? " zero" : ""}`}
+              style={{
+                height: values[index] === 0 ? "2%" : `${Math.max(4, (values[index]! / max) * 100)}%`,
+                animationDelay: `${index * 22}ms`,
+              }}
+              title={`${String(row[labelKey])}: ${values[index]}${unit}`}
+            />
+          ))}
+        </div>
+        <div className="bar-legend">
+          <span>{short(data[0]?.[labelKey])}</span>
+          <span className="faint">
+            {total}{unit} total · peak {values[peak] ?? 0}{unit} on {short(data[peak]?.[labelKey])}
+          </span>
+          <span>{short(data[data.length - 1]?.[labelKey])}</span>
+        </div>
       </div>
     </div>
   );
+}
+
+export class ErrorBoundary extends Component<{ children: ReactNode; resetKey?: string }, { error: Error | null }> {
+  override state: { error: Error | null } = { error: null };
+
+  static getDerivedStateFromError(error: Error) {
+    return { error };
+  }
+
+  override componentDidUpdate(previous: { resetKey?: string }) {
+    if (previous.resetKey !== this.props.resetKey && this.state.error) this.setState({ error: null });
+  }
+
+  override render() {
+    if (!this.state.error) return this.props.children;
+    return (
+      <div className="card">
+        <h2 style={{ fontSize: 15, marginBottom: 6 }}>This view failed to render</h2>
+        <p className="muted" style={{ fontSize: 12.5, marginBottom: 12 }}>
+          Reload the page to recover. The error below is shown so it can be reported precisely.
+        </p>
+        <pre className="code-block">{this.state.error.message}</pre>
+        <div className="row" style={{ marginTop: 12 }}>
+          <Button size="sm" onClick={() => window.location.reload()}>Reload</Button>
+        </div>
+      </div>
+    );
+  }
 }

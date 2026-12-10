@@ -30,7 +30,9 @@ import {
   allSettings,
   setSetting,
 } from "@glitchroute/storage";
-import { validateCombo } from "@glitchroute/core";
+import { selectCandidate, validateCombo } from "@glitchroute/core";
+import { planRoute } from "../execution/executor";
+import { loadRoutingInput } from "@glitchroute/storage";
 import { requireAdmin } from "../auth/admin";
 import type { Env, RequestContext } from "../env";
 import { json, readJson } from "../http";
@@ -252,6 +254,56 @@ export async function handleCatalogRoutes(
       combo: { name: combo.name, strategy: combo.strategy },
       resolution,
       valid: resolution.every((entry) => entry.resolvable),
+    });
+  }
+
+  if (path === "/admin/api/routing/preview" && method === "GET") {
+    await requireAdmin(env, ctx.request);
+    const model = (ctx.url.searchParams.get("model") ?? "").trim() || "auto";
+    const tokens = Math.max(1, Number(ctx.url.searchParams.get("tokens") ?? 1000) || 1000);
+    const route = await planRoute(env, model);
+    const snapshot = await loadRoutingInput(env.DB);
+    const providerNames = new Map(snapshot.providers.map((p) => [p.id, p.name]));
+    const accountLabels = new Map(snapshot.accounts.map((a) => [a.id, a.label]));
+    const excluded: string[] = [];
+    const counters: Record<string, number> = {};
+    const picks: Array<Record<string, unknown>> = [];
+    for (let step = 0; step < Math.min(5, route.candidates.length); step++) {
+      const selection = selectCandidate(route.candidates, {
+        strategy: route.strategy,
+        requestedModel: model,
+        stream: false,
+        requirements: { minContextTokens: tokens },
+        random: () => 0.5,
+        counters,
+        excluded,
+        estimatedPromptTokens: tokens,
+      });
+      if (!selection.candidate) {
+        picks.push({ reason: selection.reason });
+        break;
+      }
+      const candidate = selection.candidate;
+      excluded.push(candidate.accountId);
+      picks.push({
+        provider: providerNames.get(candidate.providerId) ?? candidate.providerId,
+        account: accountLabels.get(candidate.accountId) ?? candidate.accountId,
+        model: candidate.model,
+        priority: candidate.priority,
+        weight: candidate.weight,
+        latencyMs: candidate.latencyMs,
+        healthy: candidate.healthy,
+      });
+    }
+    return json({
+      requested: model,
+      kind: route.kind,
+      strategy: route.strategy,
+      label: route.label,
+      aliasNote: route.aliasNote ?? null,
+      candidates: route.candidates.length,
+      eligible: route.candidates.filter((c) => c.healthy && (c.contextTokens >= tokens)).length,
+      picks,
     });
   }
 

@@ -57,7 +57,6 @@ export default function Combos() {
     <div className="stack">
       <div className="page-head">
         <div>
-          <div className="eyebrow">Virtual models</div>
           <h1>Combos</h1>
           <p>Combos expose a single model name across several upstream candidates with weights and a routing strategy.</p>
         </div>
@@ -96,7 +95,7 @@ export default function Combos() {
             >
               <div className="table-wrap">
                 <table>
-                  <thead><tr><th>#</th><th>Model</th><th>Provider</th><th>Weight</th></tr></thead>
+                  <thead><tr><th scope="col">#</th><th scope="col">Model</th><th scope="col">Provider</th><th scope="col">Weight</th></tr></thead>
                   <tbody>
                     {combo.candidates.map((candidate) => (
                       <tr key={`${candidate.model}-${candidate.position}`}>

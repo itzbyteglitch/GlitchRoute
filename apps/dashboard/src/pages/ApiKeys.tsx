@@ -61,7 +61,6 @@ export default function ApiKeys() {
     <div className="stack">
       <div className="page-head">
         <div>
-          <div className="eyebrow">Access</div>
           <h1>API Keys</h1>
           <p>Client keys use the <span className="mono">sk_gr_</span> prefix. Only a SHA-256 hash is stored — the full key is shown once.</p>
         </div>
@@ -79,7 +78,7 @@ export default function ApiKeys() {
           <div className="table-wrap">
             <table>
               <thead>
-                <tr><th>Name</th><th>Key</th><th>Status</th><th>Requests</th><th>Last used</th><th>Expires</th><th className="right">Actions</th></tr>
+                <tr><th scope="col">Name</th><th scope="col">Key</th><th scope="col">Status</th><th scope="col">Requests</th><th scope="col">Last used</th><th scope="col">Expires</th><th scope="col" className="right">Actions</th></tr>
               </thead>
               <tbody>
                 {keys.map((key) => {
@@ -90,13 +89,13 @@ export default function ApiKeys() {
                         <div>{key.name}</div>
                         <div className="faint mono" style={{ fontSize: 11 }}>{key.id.slice(0, 8)}</div>
                       </td>
-                      <td className="mono muted">{key.masked}</td>
+                      <td className="mono muted" data-label="Key">{key.masked}</td>
                       <td>
                         {revoked ? <Badge tone="bad">revoked</Badge> : key.enabled ? <Badge tone="good">active</Badge> : <Badge tone="warn">disabled</Badge>}
                       </td>
-                      <td className="mono">{key.usage.requests}</td>
-                      <td className="muted nowrap">{timeAgo(key.lastUsedAt)}</td>
-                      <td className="muted nowrap">{key.expiresAt ? formatDate(key.expiresAt) : "never"}</td>
+                      <td className="mono" data-label="Requests">{key.usage.requests}</td>
+                      <td className="muted nowrap" data-label="Last used">{timeAgo(key.lastUsedAt)}</td>
+                      <td className="muted nowrap" data-label="Expires">{key.expiresAt ? formatDate(key.expiresAt) : "never"}</td>
                       <td className="right">
                         <div className="row" style={{ justifyContent: "flex-end" }}>
                           <Button size="sm" variant="ghost" onClick={() => setRotating(key)}>Rotate</Button>

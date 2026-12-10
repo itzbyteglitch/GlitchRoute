@@ -1,14 +1,31 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" data-theme="light">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <meta name="color-scheme" content="dark" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <meta name="color-scheme" content="light dark" />
+    <meta name="theme-color" content="#fbfbf8" media="(prefers-color-scheme: light)" />
+    <meta name="theme-color" content="#040d10" media="(prefers-color-scheme: dark)" />
     <title>GlitchRoute · Control Plane</title>
     <meta name="description" content="GlitchRoute — Cloudflare-native AI gateway with intelligent model routing." />
+    <script>
+      try {
+        var stored = localStorage.getItem("gr-theme");
+        document.documentElement.dataset.theme =
+          stored === "light" || stored === "dark"
+            ? stored
+            : matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+      } catch (e) {}
+    </script>
+    <style>
+      html { background: #fbfbf8; }
+      html[data-theme="dark"] { background: #040d10; }
+      #boot { position: fixed; inset: 0; display: grid; place-items: center; font: 13px/1.5 ui-sans-serif, system-ui, sans-serif; color: #5b6664; }
+      html[data-theme="dark"] #boot { color: #a7b4b3; }
+    </style>
   </head>
   <body>
-    <div id="root"></div>
+    <div id="root"><div id="boot">Loading control plane…</div></div>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

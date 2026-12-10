@@ -121,6 +121,86 @@ export async function upsertModel(
   return id;
 }
 
+/**
+ * Discovery writes hundreds of rows in one request, so each statement is queued and flushed
+ * with db.batch() instead of three round-trips per model (the Worker subrequest limit is 1000).
+ */
+export async function bulkUpsertModels(
+  db: D1Database,
+  providerId: string,
+  models: Array<{
+    modelId: string;
+    displayName?: string;
+    contextTokens?: number;
+    inputCostPerMTok?: number;
+    outputCostPerMTok?: number;
+    source?: string;
+  }>,
+): Promise<{ added: number }> {
+  const existing = await db
+    .prepare("SELECT id, model_id FROM models WHERE provider_id = ?")
+    .bind(providerId)
+    .all<{ id: string; model_id: string }>();
+  const byModelId = new Map((existing.results ?? []).map((row) => [row.model_id, row.id]));
+  const ts = now();
+  const statements: D1PreparedStatement[] = [];
+  let added = 0;
+  for (const model of models) {
+    const current = byModelId.get(model.modelId);
+    if (current) {
+      statements.push(
+        db
+          .prepare(
+            `UPDATE models SET display_name = COALESCE(?, display_name), context_tokens = COALESCE(?, context_tokens),
+               input_cost_per_mtok = COALESCE(?, input_cost_per_mtok), output_cost_per_mtok = COALESCE(?, output_cost_per_mtok),
+               updated_at = ? WHERE id = ?`,
+          )
+          .bind(
+            model.displayName ?? null,
+            model.contextTokens ?? null,
+            model.inputCostPerMTok ?? null,
+            model.outputCostPerMTok ?? null,
+            ts,
+            current,
+          ),
+      );
+      continue;
+    }
+    added += 1;
+    const id = uuid();
+    const caps = { ...EMPTY_CAPS, chat: true, streaming: true, tools: true };
+    statements.push(
+      db
+        .prepare(
+          `INSERT INTO models (id, provider_id, model_id, display_name, capabilities, context_tokens, input_cost_per_mtok, output_cost_per_mtok, enabled, source, created_at, updated_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?)`,
+        )
+        .bind(
+          id,
+          providerId,
+          model.modelId,
+          model.displayName ?? model.modelId,
+          JSON.stringify(caps),
+          model.contextTokens ?? 8192,
+          model.inputCostPerMTok ?? 0,
+          model.outputCostPerMTok ?? 0,
+          model.source ?? "discovered",
+          ts,
+          ts,
+        ),
+    );
+    statements.push(
+      db
+        .prepare("INSERT INTO model_capabilities (model_id, capabilities, updated_at) VALUES (?, ?, ?)")
+        .bind(id, JSON.stringify(caps), ts),
+    );
+  }
+  for (let index = 0; index < statements.length; index += 40) {
+    await db.batch(statements.slice(index, index + 40));
+  }
+  return { added };
+}
+
 export async function updateModel(
   db: D1Database,
   id: string,

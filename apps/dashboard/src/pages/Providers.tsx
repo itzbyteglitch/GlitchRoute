@@ -74,7 +74,6 @@ export default function Providers() {
     <div className="stack">
       <div className="page-head">
         <div>
-          <div className="eyebrow">Upstream</div>
           <h1>Providers</h1>
           <p>Provider accounts, encrypted credentials, model discovery and connectivity tests.</p>
         </div>
@@ -131,25 +130,25 @@ export default function Providers() {
                 <div className="table-wrap">
                   <table>
                     <thead>
-                      <tr><th>Account</th><th>Status</th><th>Credential</th><th>Priority</th><th>Weight</th><th>Quota</th><th>Latency</th><th className="right">Actions</th></tr>
+                      <tr><th scope="col">Account</th><th scope="col">Status</th><th scope="col">Credential</th><th scope="col">Priority</th><th scope="col">Weight</th><th scope="col">Quota</th><th scope="col">Latency</th><th scope="col" className="right">Actions</th></tr>
                     </thead>
                     <tbody>
                       {provider.accounts.map((account) => (
                         <tr key={account.id}>
-                          <td>
+                          <td data-label="Account">
                             <div>{account.label}</div>
                             <div className="faint mono" style={{ fontSize: 11 }}>{account.authKind}</div>
                           </td>
-                          <td>
+                          <td data-label="Status">
                             {!account.enabled ? <Badge tone="warn">disabled</Badge>
                               : account.cooldownUntil && account.cooldownUntil > Date.now() ? <Badge tone="warn">cooling down</Badge>
                               : account.healthy ? <Badge tone="good">healthy</Badge> : <Badge tone="bad">unhealthy</Badge>}
                           </td>
-                          <td>{account.hasCredential ? <Badge tone="info">set</Badge> : <Badge tone="bad">missing</Badge>}</td>
-                          <td className="mono">{account.priority}</td>
-                          <td className="mono">{account.weight}</td>
-                          <td className="mono muted">{account.quotaTotal ? `${account.quotaUsed ?? 0}/${account.quotaTotal}` : "—"}</td>
-                          <td className="mono muted">{account.latencyMs ? `${account.latencyMs} ms` : "—"}</td>
+                          <td data-label="Credential">{account.hasCredential ? <Badge tone="info">set</Badge> : <Badge tone="bad">missing</Badge>}</td>
+                          <td className="mono" data-label="Priority">{account.priority}</td>
+                          <td className="mono" data-label="Weight">{account.weight}</td>
+                          <td className="mono muted" data-label="Quota">{account.quotaTotal ? `${account.quotaUsed ?? 0}/${account.quotaTotal}` : "—"}</td>
+                          <td className="mono muted" data-label="Latency">{account.latencyMs ? `${account.latencyMs} ms` : "—"}</td>
                           <td className="right">
                             <div className="row" style={{ justifyContent: "flex-end" }}>
                               <Button size="sm" variant="ghost" onClick={() => setCredentialFor({ title: `${provider.name} / ${account.label}`, accountId: account.id })}>Set key</Button>
@@ -157,7 +156,7 @@ export default function Providers() {
                               <Button size="sm" variant="ghost" onClick={() => act(() => api.patch(`/admin/api/accounts/${account.id}`, { enabled: !account.enabled }), "Account updated")}>
                                 {account.enabled ? "Disable" : "Enable"}
                               </Button>
-                              <Button size="sm" variant="danger" onClick={() => setDeletingAccount({ label: account.label, id: account.id })}>Remove</Button>
+                              <button type="button" className="link-danger" onClick={() => setDeletingAccount({ label: account.label, id: account.id })}>Remove</button>
                             </div>
                             <div className="faint" style={{ fontSize: 11 }}>last used {timeAgo(account.lastUsedAt)}</div>
                           </td>

@@ -119,7 +119,7 @@ export async function recordLog(db: D1Database, input: LogInput) {
 export async function listLogs(
   db: D1Database,
   limit = 100,
-  filters: { status?: number; providerId?: string } = {},
+  filters: { status?: number; providerId?: string; model?: string; keyId?: string; search?: string } = {},
 ) {
   const clauses: string[] = [];
   const binds: unknown[] = [];
@@ -130,6 +130,19 @@ export async function listLogs(
   if (filters.providerId) {
     clauses.push("provider_id = ?");
     binds.push(filters.providerId);
+  }
+  if (filters.model) {
+    clauses.push("model = ?");
+    binds.push(filters.model);
+  }
+  if (filters.keyId) {
+    clauses.push("key_id = ?");
+    binds.push(filters.keyId);
+  }
+  if (filters.search) {
+    clauses.push("(request_id LIKE ? OR resolved_model LIKE ? OR model LIKE ? OR message LIKE ?)");
+    const like = `%${filters.search}%`;
+    binds.push(like, like, like, like);
   }
   const where = clauses.length ? `WHERE ${clauses.join(" AND ")}` : "";
   const stmt = db.prepare(`SELECT * FROM request_logs ${where} ORDER BY ts DESC LIMIT ?`);
@@ -207,9 +220,12 @@ export async function analytics(db: D1Database, days = 14) {
   const byProvider = await all<Record<string, unknown>>(
     db
       .prepare(
-        `SELECT provider_id, SUM(requests) AS requests, SUM(failures) AS failures, SUM(total_tokens) AS tokens,
-                SUM(latency_ms_total) AS latency_total
-         FROM usage_summaries WHERE day >= ? AND provider_id IS NOT NULL GROUP BY provider_id ORDER BY requests DESC`,
+        `SELECT s.provider_id, p.name AS provider_name,
+                SUM(s.requests) AS requests, SUM(s.failures) AS failures, SUM(s.total_tokens) AS tokens,
+                SUM(s.latency_ms_total) AS latency_total
+         FROM usage_summaries s LEFT JOIN providers p ON p.id = s.provider_id
+         WHERE s.day >= ? AND s.provider_id IS NOT NULL
+         GROUP BY s.provider_id ORDER BY requests DESC`,
       )
       .bind(since),
   );

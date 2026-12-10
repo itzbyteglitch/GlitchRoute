@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { api } from "../api";
-import { Badge, Button, Card, Field, Spinner, useToast } from "../ui";
+import { Badge, Button, Card, Field, Modal, Spinner, useToast } from "../ui";
 
 interface SettingsData {
   settings: {
@@ -21,6 +21,7 @@ export default function Settings({ onStatusChange }: { onStatusChange: () => Pro
   const [currentPassword, setCurrentPassword] = useState("");
   const [newPassword, setNewPassword] = useState("");
   const [busy, setBusy] = useState(false);
+  const [confirmPrune, setConfirmPrune] = useState(false);
 
   const load = useCallback(async () => {
     try {
@@ -37,6 +38,11 @@ export default function Settings({ onStatusChange }: { onStatusChange: () => Pro
   useEffect(() => {
     void load();
   }, [load]);
+
+  const dirty =
+    usageDays !== String(data?.settings.usageRetentionDays ?? "") ||
+    logDays !== String(data?.settings.logRetentionDays ?? "") ||
+    baseUrl !== (data?.settings.publicBaseUrl ?? "");
 
   const save = async (event: React.FormEvent) => {
     event.preventDefault();
@@ -62,7 +68,6 @@ export default function Settings({ onStatusChange }: { onStatusChange: () => Pro
     <div className="stack">
       <div className="page-head">
         <div>
-          <div className="eyebrow">System</div>
           <h1>Settings</h1>
           <p>Retention, gateway URLs, credentials and backups. All configuration lives in D1.</p>
         </div>
@@ -82,7 +87,11 @@ export default function Settings({ onStatusChange }: { onStatusChange: () => Pro
                 <input className="input" type="number" min={1} value={logDays} onChange={(e) => setLogDays(e.target.value)} />
               </Field>
             </div>
-            <Button variant="primary" type="submit" disabled={busy}>{busy ? <Spinner /> : "Save settings"}</Button>
+            <div className="row right">
+              <Button variant="primary" type="submit" disabled={busy || !dirty}>
+                {busy ? <Spinner /> : dirty ? "Save changes" : "All changes saved"}
+              </Button>
+            </div>
           </form>
         </Card>
 
@@ -130,38 +139,67 @@ export default function Settings({ onStatusChange }: { onStatusChange: () => Pro
             <Field label="New password" hint="Minimum 12 characters.">
               <input className="input" type="password" required minLength={12} value={newPassword} onChange={(e) => setNewPassword(e.target.value)} />
             </Field>
-            <Button type="submit">Update password</Button>
+            <div className="row right">
+              <Button type="submit">Update password</Button>
+            </div>
           </form>
         </Card>
 
         <Card title="Backups and maintenance" subtitle="Exports download directly — no object storage is required.">
           <div className="stack">
-            <Button onClick={() => { window.location.href = "/admin/api/backup/export"; }}>
-              Download configuration export
-            </Button>
-            <Button
-              variant="danger"
-              onClick={async () => {
-                try {
-                  const result = await api.post<{ usageDays: number; logDays: number }>("/admin/api/maintenance/prune", {
-                    usageRetentionDays: Number(usageDays),
-                    logRetentionDays: Number(logDays),
-                  });
-                  toast.push(`Pruned data older than ${result.usageDays}/${result.logDays} days`, "good");
-                } catch (error) {
-                  toast.push(error instanceof Error ? error.message : "Prune failed", "bad");
-                }
-              }}
-            >
-              Prune old telemetry now
-            </Button>
+            <div className="row">
+              <Button onClick={() => { window.location.href = "/admin/api/backup/export"; }}>
+                Download configuration export
+              </Button>
+            </div>
+            <div className="row">
+              <Button variant="danger" onClick={() => setConfirmPrune(true)}>
+                Prune old telemetry now
+              </Button>
+            </div>
             <p className="inline-note">
               Exports contain configuration and hashed key metadata. Provider credentials remain encrypted with the Worker secret,
               so restore them with the same ENCRYPTION_KEY.
             </p>
+            <p className="inline-note">
+              Pruning deletes usage summaries and request logs older than the <strong>saved</strong> retention windows
+              ({data.settings.usageRetentionDays} / {data.settings.logRetentionDays} days). Save changes first to use new values.
+            </p>
           </div>
         </Card>
       </div>
+
+      {confirmPrune && (
+        <Modal title="Prune old telemetry?" onClose={() => setConfirmPrune(false)}>
+          <div className="stack">
+            <p className="muted" style={{ fontSize: 13 }}>
+              This permanently deletes usage summaries older than{" "}
+              <strong>{data.settings.usageRetentionDays} days</strong> and request logs older than{" "}
+              <strong>{data.settings.logRetentionDays} days</strong>. It cannot be undone.
+            </p>
+            <div className="row right">
+              <Button onClick={() => setConfirmPrune(false)}>Cancel</Button>
+              <Button
+                variant="danger"
+                onClick={async () => {
+                  setConfirmPrune(false);
+                  try {
+                    const result = await api.post<{ usageDays: number; logDays: number }>("/admin/api/maintenance/prune", {
+                      usageRetentionDays: data.settings.usageRetentionDays,
+                      logRetentionDays: data.settings.logRetentionDays,
+                    });
+                    toast.push(`Pruned data older than ${result.usageDays}/${result.logDays} days`, "good");
+                  } catch (error) {
+                    toast.push(error instanceof Error ? error.message : "Prune failed", "bad");
+                  }
+                }}
+              >
+                Delete old data
+              </Button>
+            </div>
+          </div>
+        </Modal>
+      )}
     </div>
   );
 }

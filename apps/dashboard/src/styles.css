@@ -605,6 +605,19 @@ tr.clickable:hover td { background: var(--surface-subtle); }
 }
 .link-danger:hover { color: var(--bad); }
 
+.table-tight thead th, .table-tight tbody td { padding: 10px 8px; }
+.table-tight thead th:first-child, .table-tight tbody td:first-child { padding-left: 12px; }
+.table-tight thead th:last-child, .table-tight tbody td:last-child { padding-right: 12px; }
+
+.cell-truncate { max-width: 230px; overflow: hidden; text-overflow: ellipsis; }
+.icon-btn {
+  display: inline-flex; align-items: center; justify-content: center;
+  width: 26px; height: 26px; border-radius: 6px; border: 1px solid transparent;
+  background: none; color: var(--faint); cursor: pointer; transition: color var(--fast), background var(--fast);
+}
+.icon-btn:hover { background: var(--surface-muted); color: var(--text); }
+.icon-btn.danger:hover { color: var(--bad); }
+
 .banner {
   display: flex; align-items: center; gap: 12px;
   padding: 12px 14px; border-radius: var(--radius-md);

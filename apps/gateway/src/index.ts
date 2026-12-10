@@ -150,7 +150,13 @@ export default {
       }
 
       if (env.ASSETS) {
-        return securityHeaders(await env.ASSETS.fetch(request));
+        const asset = await env.ASSETS.fetch(request);
+        // The SPA fallback answers unknown paths with index.html; for hashed chunks that turns a
+        // stale tab into a MIME error instead of the 404 the client uses to trigger a reload.
+        if (url.pathname.startsWith("/assets/") && asset.headers.get("content-type")?.includes("text/html")) {
+          return securityHeaders(new Response("Asset not found", { status: 404, headers: { "content-type": "text/plain" } }));
+        }
+        return securityHeaders(asset);
       }
       throw GatewayError.notFound("Not found");
     } catch (error) {

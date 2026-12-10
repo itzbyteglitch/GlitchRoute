@@ -86,8 +86,8 @@ export default function ApiKeys() {
                   return (
                     <tr key={key.id}>
                       <td>
-                        <div>{key.name}</div>
-                        <div className="faint mono" style={{ fontSize: 11 }}>{key.id.slice(0, 8)}</div>
+                        <div className="nowrap">{key.name}</div>
+                        <div className="faint mono nowrap" style={{ fontSize: 11 }}>{key.id.slice(0, 8)}</div>
                       </td>
                       <td className="mono muted" data-label="Key">{key.masked}</td>
                       <td>

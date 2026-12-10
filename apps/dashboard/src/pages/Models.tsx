@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { api } from "../api";
-import { Badge, Button, Card, Confirm, Empty, Field, Modal, Spinner, useToast } from "../ui";
+import { Badge, Button, Card, Confirm, Empty, Field, Icon, Modal, Spinner, useToast } from "../ui";
 
 interface Model {
   id: string;
@@ -130,15 +130,14 @@ export default function Models() {
           <Empty title="No models">Add a provider (seed models appear automatically) or register a model manually.</Empty>
         ) : (
           <div className="table-wrap">
-            <table>
+            <table className="table-tight">
               <thead>
                 <tr>
                   <th scope="col"><button type="button" className="th-sort" onClick={() => toggleSort("modelId")}>Model{sortMark("modelId")}</button></th>
                   <th scope="col">Provider</th>
                   <th scope="col"><button type="button" className="th-sort" onClick={() => toggleSort("contextTokens")}>Context{sortMark("contextTokens")}</button></th>
-                  <th scope="col"><button type="button" className="th-sort" onClick={() => toggleSort("inputCostPerMTok")}>Cost in / out per 1M{sortMark("inputCostPerMTok")}</button></th>
+                  <th scope="col"><button type="button" className="th-sort" onClick={() => toggleSort("inputCostPerMTok")}>Cost / 1M{sortMark("inputCostPerMTok")}</button></th>
                   <th scope="col">Capabilities</th>
-                  <th scope="col">Status</th>
                   <th scope="col" className="right">Actions</th>
                 </tr>
               </thead>
@@ -146,14 +145,15 @@ export default function Models() {
                 {visible.map((model) => (
                   <tr key={model.id}>
                     <td data-label="Model">
-                      <div className="mono">{model.modelId}</div>
+                      <div className="mono nowrap cell-truncate" title={model.modelId}>{model.modelId}</div>
                       {model.displayName && model.displayName !== model.modelId && (
                         <div className="faint" style={{ fontSize: 11 }}>{model.displayName}</div>
                       )}
+                      {!model.enabled && <div className="faint" style={{ fontSize: 11 }}>disabled</div>}
                     </td>
                     <td className="muted" data-label="Provider">{providers.find((p) => p.id === model.providerId)?.name ?? model.providerId}</td>
                     <td className="mono" data-label="Context">{model.contextTokens.toLocaleString()}</td>
-                    <td className="mono muted" data-label="Cost in / out per 1M">
+                    <td className="mono muted nowrap" data-label="Cost / 1M">
                       {model.inputCostPerMTok === 0 && model.outputCostPerMTok === 0
                         ? "free / unknown"
                         : `$${model.inputCostPerMTok.toFixed(2)} / $${model.outputCostPerMTok.toFixed(2)}`}
@@ -163,16 +163,21 @@ export default function Models() {
                         {CAPS.filter((cap) => model.capabilities[cap]).map((cap) => <Badge key={cap} tone="info">{cap}</Badge>)}
                       </div>
                     </td>
-                    <td data-label="Status">
-                      <Badge tone={model.enabled ? "good" : "default"}>{model.enabled ? "enabled" : "disabled"}</Badge>
-                    </td>
                     <td className="right">
                       <div className="row" style={{ justifyContent: "flex-end" }}>
                         <Button size="sm" variant="ghost" onClick={() => act(() => api.patch(`/admin/api/models/${model.id}`, { enabled: !model.enabled }), "Model updated")}>
                           {model.enabled ? "Disable" : "Enable"}
                         </Button>
                         <Button size="sm" variant="ghost" onClick={() => setEditing(model)}>Edit</Button>
-                        <button type="button" className="link-danger" onClick={() => setDeleting(model)}>Delete</button>
+                        <button
+                          type="button"
+                          className="icon-btn danger"
+                          title={`Delete ${model.modelId}`}
+                          aria-label={`Delete ${model.modelId}`}
+                          onClick={() => setDeleting(model)}
+                        >
+                          <Icon name="trash" size={14} />
+                        </button>
                       </div>
                     </td>
                   </tr>

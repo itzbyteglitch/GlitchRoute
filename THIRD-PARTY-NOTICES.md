@@ -24,6 +24,8 @@ source and re-implemented in TypeScript for the Workers runtime:
 | Strategy semantics (fill-first, round-robin, p2c, random, least-used, cost-optimized, strict-random, expiry-first) | `src/sse/services/auth.ts` | Re-implemented |
 | Combo resolution strategies and weighted fallback ordering | `src/domain/comboResolver.ts` | Re-implemented |
 | Provider capability/catalog concepts | `src/lib/providers/catalog.ts` | Adapted |
+| Response cache behaviour | `src/lib/cache/*` | Re-implemented on KV |
+| Request compaction | `src/lib/compression/*` | Re-implemented (deterministic only) |
 | Credential/account model and quota concepts | `src/domain/*`, `src/lib/db/*` | Adapted |
 
 Every item above was rewritten to run on Cloudflare Workers with D1, KV and Durable Objects.

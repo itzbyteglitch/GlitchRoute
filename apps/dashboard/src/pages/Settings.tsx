@@ -8,6 +8,8 @@ interface SettingsData {
     usageRetentionDays: number;
     logRetentionDays: number;
     publicBaseUrl: string | null;
+    cacheEnabled: boolean;
+    cacheTtlSeconds: number;
   };
   system: Record<string, unknown>;
 }
@@ -18,6 +20,12 @@ export default function Settings({ onStatusChange }: { onStatusChange: () => Pro
   const [usageDays, setUsageDays] = useState("30");
   const [logDays, setLogDays] = useState("14");
   const [baseUrl, setBaseUrl] = useState("");
+  const [cacheEnabled, setCacheEnabled] = useState(true);
+  const [cacheTtl, setCacheTtl] = useState("900");
+  const [purging, setPurging] = useState(false);
+  const [snapshots, setSnapshots] = useState<Array<{ key: string; size: number; uploaded: string }>>([]);
+  const [r2Available, setR2Available] = useState(false);
+  const [snapshotBusy, setSnapshotBusy] = useState(false);
   const [currentPassword, setCurrentPassword] = useState("");
   const [newPassword, setNewPassword] = useState("");
   const [busy, setBusy] = useState(false);
@@ -30,6 +38,13 @@ export default function Settings({ onStatusChange }: { onStatusChange: () => Pro
       setUsageDays(String(result.settings.usageRetentionDays));
       setLogDays(String(result.settings.logRetentionDays));
       setBaseUrl(result.settings.publicBaseUrl ?? "");
+      setCacheEnabled(result.settings.cacheEnabled);
+      setCacheTtl(String(result.settings.cacheTtlSeconds));
+      const backups = await api.get<{ available: boolean; snapshots: Array<{ key: string; size: number; uploaded: string }> }>(
+        "/admin/api/backups",
+      );
+      setR2Available(backups.available);
+      setSnapshots(backups.snapshots);
     } catch (error) {
       toast.push(error instanceof Error ? error.message : "Failed to load settings", "bad");
     }
@@ -42,7 +57,9 @@ export default function Settings({ onStatusChange }: { onStatusChange: () => Pro
   const dirty =
     usageDays !== String(data?.settings.usageRetentionDays ?? "") ||
     logDays !== String(data?.settings.logRetentionDays ?? "") ||
-    baseUrl !== (data?.settings.publicBaseUrl ?? "");
+    baseUrl !== (data?.settings.publicBaseUrl ?? "") ||
+    cacheEnabled !== data?.settings.cacheEnabled ||
+    cacheTtl !== String(data?.settings.cacheTtlSeconds ?? "");
 
   const save = async (event: React.FormEvent) => {
     event.preventDefault();
@@ -51,6 +68,8 @@ export default function Settings({ onStatusChange }: { onStatusChange: () => Pro
       await api.patch("/admin/api/settings", {
         usageRetentionDays: Number(usageDays),
         logRetentionDays: Number(logDays),
+        cacheEnabled,
+        cacheTtlSeconds: Number(cacheTtl),
         ...(baseUrl ? { publicBaseUrl: baseUrl } : {}),
       });
       toast.push("Settings saved", "good");
@@ -86,6 +105,44 @@ export default function Settings({ onStatusChange }: { onStatusChange: () => Pro
               <Field label="Log retention (days)">
                 <input className="input" type="number" min={1} value={logDays} onChange={(e) => setLogDays(e.target.value)} />
               </Field>
+            </div>
+            <div className="divider" />
+            <label className="row between" style={{ gap: 12 }}>
+              <span>
+                <strong style={{ fontSize: 13 }}>Response cache</strong>
+                <p className="muted" style={{ margin: "2px 0 0", fontSize: 12 }}>
+                  Serve byte-identical non-streaming prompts from KV instead of paying upstream twice.
+                </p>
+              </span>
+              <input
+                type="checkbox"
+                checked={cacheEnabled}
+                onChange={(e) => setCacheEnabled(e.target.checked)}
+                aria-label="Enable response cache"
+              />
+            </label>
+            <div className="row" style={{ gap: 10, alignItems: "flex-end" }}>
+              <Field label="Cache TTL (seconds)" hint="30 – 86400">
+                <input className="input" type="number" min={30} max={86400} value={cacheTtl} onChange={(e) => setCacheTtl(e.target.value)} />
+              </Field>
+              <Button
+                type="button"
+                variant="ghost"
+                disabled={purging}
+                onClick={async () => {
+                  setPurging(true);
+                  try {
+                    const result = await api.del<{ purged: number }>("/admin/api/cache");
+                    toast.push(`Purged ${result.purged} cached response(s)`, "good");
+                  } catch (error) {
+                    toast.push(error instanceof Error ? error.message : "Purge failed", "bad");
+                  } finally {
+                    setPurging(false);
+                  }
+                }}
+              >
+                {purging ? "Purging…" : "Purge cache"}
+              </Button>
             </div>
             <div className="row right">
               <Button variant="primary" type="submit" disabled={busy || !dirty}>
@@ -145,8 +202,59 @@ export default function Settings({ onStatusChange }: { onStatusChange: () => Pro
           </form>
         </Card>
 
-        <Card title="Backups and maintenance" subtitle="Exports download directly — no object storage is required.">
+        <Card
+          title="Backups and maintenance"
+          subtitle={
+            r2Available
+              ? "Snapshots are stored in R2; exports download directly."
+              : "Exports download directly. Enable R2 on the account to keep dated snapshots."
+          }
+        >
           <div className="stack">
+            <div className="row">
+              <Button
+                disabled={!r2Available || snapshotBusy}
+                onClick={async () => {
+                  setSnapshotBusy(true);
+                  try {
+                    await api.post("/admin/api/backups", { reason: "manual" });
+                    toast.push("Snapshot stored in R2", "good");
+                    await load();
+                  } catch (error) {
+                    toast.push(error instanceof Error ? error.message : "Snapshot failed", "bad");
+                  } finally {
+                    setSnapshotBusy(false);
+                  }
+                }}
+              >
+                {snapshotBusy ? "Snapshotting…" : "Snapshot to R2"}
+              </Button>
+              <span className="muted" style={{ fontSize: 12 }}>
+                {r2Available ? `${snapshots.length} snapshot(s)` : "R2 not enabled on this account"}
+              </span>
+            </div>
+            {snapshots.length > 0 && (
+              <div className="stack" style={{ gap: 6 }}>
+                {snapshots.slice(0, 5).map((snapshot) => (
+                  <div key={snapshot.key} className="row between">
+                    <span className="mono" style={{ fontSize: 11 }}>
+                      {snapshot.key.replace("snapshots/", "")}
+                    </span>
+                    <div className="row" style={{ gap: 8 }}>
+                      <span className="muted" style={{ fontSize: 11 }}>{Math.round(snapshot.size / 1024)} KB</span>
+                      <Button
+                        variant="ghost"
+                        onClick={() => {
+                          window.location.href = `/admin/api/backups/${encodeURIComponent(snapshot.key)}`;
+                        }}
+                      >
+                        Download
+                      </Button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
             <div className="row">
               <Button onClick={() => { window.location.href = "/admin/api/backup/export"; }}>
                 Download configuration export

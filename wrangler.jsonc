@@ -18,6 +18,9 @@
     }
   ],
   "kv_namespaces": [{ "binding": "CACHE", "id": "REPLACE_WITH_KV_NAMESPACE_ID" }],
+  // Optional: R2-backed snapshots stay disabled until R2 is enabled on the account, then add
+  // { "binding": "BACKUPS", "bucket_name": "glitchroute-backups" } to r2_buckets and redeploy.
+  // "r2_buckets": [{ "binding": "BACKUPS", "bucket_name": "glitchroute-backups" }],
   "durable_objects": {
     "bindings": [{ "name": "COORDINATOR", "class_name": "Coordinator" }]
   },

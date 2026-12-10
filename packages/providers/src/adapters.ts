@@ -414,10 +414,32 @@ export function parseDiscoveryResponse(definition: ProviderDefinition, json: unk
   return parseDiscoveryModels(definition, json).map((model) => model.id);
 }
 
+/** Upstreams wrap the useful sentence in their own JSON; surface that instead of the envelope. */
+function readableUpstreamMessage(body: string, status: number): string {
+  try {
+    const parsed = JSON.parse(body) as { error?: unknown; message?: unknown };
+    const inner = parsed.error;
+    const text =
+      typeof inner === "string"
+        ? inner
+        : inner && typeof inner === "object" && "message" in inner
+          ? String((inner as { message: unknown }).message)
+          : typeof parsed.message === "string"
+            ? parsed.message
+            : null;
+    if (text) return text.slice(0, 400);
+  } catch {
+    // not JSON: fall through to the raw body
+  }
+  return body.slice(0, 400) || `Provider returned ${status}`;
+}
+
 export function upstreamError(message: string, status: number) {
-  const retryable = [408, 409, 425, 429, 500, 502, 503, 504, 529].includes(status);
+  const retryable = [402, 408, 409, 425, 429, 500, 502, 503, 504, 529].includes(status);
   const category =
-    status === 429
+    status === 402
+      ? "quota_exceeded"
+      : status === 429
       ? "rate_limit"
       : status === 401 || status === 403
         ? "permission"
@@ -428,5 +450,8 @@ export function upstreamError(message: string, status: number) {
             : status >= 500
               ? "provider_error"
               : "invalid_request";
-  return new GatewayError(category, message, { retryable, providerStatus: status });
+  return new GatewayError(category, readableUpstreamMessage(message, status), {
+    retryable,
+    providerStatus: status,
+  });
 }

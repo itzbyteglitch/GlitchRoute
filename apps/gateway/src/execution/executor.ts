@@ -9,10 +9,12 @@ import {
 import {
   backoffDelay,
   cooldownFor,
+  compressRequest,
   parseRetryAfter,
   resolveRoute,
   selectCandidate,
   shouldRetry,
+  tokensSaved,
   type ResolvedRoute,
 } from "@glitchroute/core";
 import {
@@ -39,6 +41,7 @@ import { getCooldown, nextCounter, setCooldown } from "../coordination";
 import type { Env, RequestContext } from "../env";
 import type { ClientIdentity } from "../auth/client";
 import { credentialForAccount, definitionForProvider } from "../services/providers";
+import { cacheKey, cachePolicy, isCacheable, readCached, writeCached } from "../cache";
 import { streamingResponse } from "./streaming";
 
 export interface CompletionInput {
@@ -64,7 +67,10 @@ const DEFAULT_MAX_TOKENS = 2048;
 function rateLimitCooldown(response: Response): number {
   const retryAfter = parseRetryAfter(response.headers.get("retry-after"));
   if (retryAfter) return Math.min(retryAfter, 60_000);
-  return response.status === 429 ? 10_000 : 15_000;
+  if (response.status === 429) return 10_000;
+  // A quota cap (402) is a daily or monthly ceiling, so a short cooldown just burns retries.
+  if (response.status === 402) return 300_000;
+  return 15_000;
 }
 
 export async function planRoute(env: Env, requestedModel: string): Promise<ResolvedRoute> {
@@ -114,6 +120,17 @@ export async function runCompletion(input: CompletionInput): Promise<Response> {
     : input.canonical;
   const started = Date.now();
   const requestedModel = canonical.model || "auto";
+
+  const compressed = compressRequest(canonical);
+  const savedTokens = tokensSaved(compressed);
+  const policy = await cachePolicy(env);
+  const cacheable = policy.enabled && isCacheable(compressed.request, ctx.request.headers);
+  const key = cacheable ? await cacheKey(compressed.request, identity.key.id) : null;
+  if (key) {
+    const hit = await readCached(env, key);
+    if (hit) return hit;
+  }
+
   const estimatedPromptTokens = estimateTokens(canonical);
 
   const route = await planRoute(env, requestedModel);
@@ -162,7 +179,7 @@ export async function runCompletion(input: CompletionInput): Promise<Response> {
     try {
       const credential = await credentialForAccount(env, providerRow, accountRow);
       const definition = definitionForProvider(providerRow);
-      const upstream = buildUpstreamRequest(definition, candidate, credential, canonical);
+      const upstream = buildUpstreamRequest(definition, candidate, credential, compressed.request);
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort("provider timeout"), providerRow.timeout_ms);
       let response: Response;
@@ -279,7 +296,7 @@ export async function runCompletion(input: CompletionInput): Promise<Response> {
           touchApiKey(env.DB, identity.key.id),
         ]).then(() => undefined),
       );
-      return new Response(JSON.stringify(serialize(clientProtocol, parsed, requestedModel)), {
+      const payload = new Response(JSON.stringify(serialize(clientProtocol, parsed, requestedModel)), {
         status: 200,
         headers: {
           "content-type": "application/json; charset=utf-8",
@@ -287,9 +304,15 @@ export async function runCompletion(input: CompletionInput): Promise<Response> {
           "x-glitchroute-provider": candidate.providerId,
           "x-glitchroute-model": candidate.upstreamModel,
           "x-glitchroute-strategy": route.strategy,
+          "x-glitchroute-compressed-tokens": String(savedTokens),
           "access-control-allow-origin": "*",
         },
       });
+      if (key) {
+        const ttl = policy.ttlSeconds;
+        ctx.waitUntil(writeCached(env, key, payload, ttl).catch(() => undefined));
+      }
+      return payload;
     } catch (error) {
       const gatewayError =
         error instanceof GatewayError

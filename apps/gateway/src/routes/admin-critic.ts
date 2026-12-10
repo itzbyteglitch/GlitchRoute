@@ -176,16 +176,19 @@ export async function handleCriticRoutes(
       id: "cache",
       name: "Response cache",
       why: "Repeated prompts are the cheapest traffic you will ever serve; a cache keyed on the normalised request turns them into zero-cost, zero-latency hits.",
-      status: "gap",
-      evidence: "No cache layer in the request path.",
+      status: settings["cache.enabled"] === "false" ? "partial" : "pass",
+      evidence:
+        settings["cache.enabled"] === "false"
+          ? "Cache layer present but switched off in Settings."
+          : `Exact-match KV cache on, TTL ${Number(settings["cache.ttl_seconds"] ?? 900)}s.`,
       effort: "medium",
     },
     {
       id: "compression",
       name: "Prompt compression",
-      why: "Token reduction on long system prompts and tool schemas cuts spend 15-60% before routing even matters.",
-      status: "gap",
-      evidence: "Payloads are forwarded verbatim.",
+      why: "Token reduction on long system prompts and tool schemas cuts spend before routing even matters.",
+      status: "pass",
+      evidence: "Deterministic compaction trims whitespace, zero-width marks and duplicate tool schemas; savings are reported per response.",
       effort: "medium",
     },
     {

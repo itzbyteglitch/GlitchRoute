@@ -288,6 +288,15 @@ export const PROVIDER_CATALOG: ProviderDefinition[] = [
     requiresBaseUrlEdit: true,
     note: "Replace your-project and the region. Vertex expects an OAuth bearer token from a service account.",
   }),
+  entry("pollinations", "Pollinations (keyless)", "https://text.pollinations.ai/openai", "community", "https://github.com/pollinations/pollinations", [
+    ["openai", "Pollinations GPT", 32000, 0, 0, chat],
+    ["openai-fast", "Pollinations Fast", 32000, 0, 0, chat],
+    ["openai-large", "Pollinations Large", 128000, 0, 0, chat],
+  ], {
+    authKind: "none",
+    supportsModelDiscovery: false,
+    note: "Keyless free tier: add an account with no credential and it routes immediately. Rate limited by the upstream, so pair it with a paid fallback.",
+  }),
 ];
 
 export function getProviderDefinition(id: string): ProviderDefinition | undefined {

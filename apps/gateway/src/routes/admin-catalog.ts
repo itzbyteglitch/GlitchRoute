@@ -368,6 +368,8 @@ export async function handleCatalogRoutes(
         usageRetentionDays: Number(settings["retention.usage_days"] ?? 30),
         logRetentionDays: Number(settings["retention.log_days"] ?? 14),
         publicBaseUrl: settings["gateway.public_base_url"] ?? null,
+        cacheEnabled: settings["cache.enabled"] !== "false",
+        cacheTtlSeconds: Number(settings["cache.ttl_seconds"] ?? 900),
       },
       system: {
         environment: env.ENVIRONMENT ?? "production",
@@ -396,6 +398,9 @@ export async function handleCatalogRoutes(
     if (logDays !== undefined) updates["retention.log_days"] = String(logDays);
     const publicBaseUrl = optionalString(body.publicBaseUrl, "publicBaseUrl");
     if (publicBaseUrl !== undefined) updates["gateway.public_base_url"] = publicBaseUrl;
+    if (body.cacheEnabled !== undefined) updates["cache.enabled"] = body.cacheEnabled ? "true" : "false";
+    const cacheTtl = optionalNumber(body.cacheTtlSeconds, "cacheTtlSeconds", 30, 86_400);
+    if (cacheTtl !== undefined) updates["cache.ttl_seconds"] = String(cacheTtl);
     for (const [key, value] of Object.entries(updates)) await setSetting(env.DB, key, value);
     await recordAudit(env.DB, { actor: admin.email, action: "settings.updated", detail: updates });
     return json({ ok: true, updated: Object.keys(updates) });

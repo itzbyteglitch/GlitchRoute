@@ -197,7 +197,23 @@ function resolveStrategy(candidates: Candidate[], ctx: RoutingContext): Candidat
 export function selectCandidate(candidates: Candidate[], ctx: RoutingContext): SelectionResult {
   const considered = candidates.length;
   const excluded = new Set(ctx.excluded);
-  // Only an active cooldown takes a candidate out of the pool. The sticky `healthy` flag is a
+  /** Tell the caller when the pool reopens instead of leaving them to guess. */
+function coolingDownReason(candidates: Candidate[], excludedCount: number): string {
+  const now = Date.now();
+  const reopening = candidates
+    .map((candidate) => candidate.cooldownUntil ?? 0)
+    .filter((until) => until > now)
+    .sort((a, b) => a - b)[0];
+  if (!reopening) {
+    return excludedCount > 0
+      ? `all ${excludedCount} candidate(s) were excluded after failing in this request`
+      : "no candidate is currently eligible";
+  }
+  const seconds = Math.max(1, Math.ceil((reopening - now) / 1000));
+  return `every candidate for this model is cooling down after an upstream rate limit; retry in ${seconds}s`;
+}
+
+// Only an active cooldown takes a candidate out of the pool. The sticky `healthy` flag is a
   // scoring signal (see healthScore); treating it as a hard gate would strand an account after a
   // single rate limit until something else probed it.
   const eligible = candidates.filter(
@@ -212,7 +228,7 @@ export function selectCandidate(candidates: Candidate[], ctx: RoutingContext): S
       reason:
         considered === 0
           ? "no candidates matched the requested model"
-          : "all candidates were excluded, cooling down or unhealthy",
+          : coolingDownReason(candidates, excluded.size),
     };
   }
   const winner = resolveStrategy(eligible, ctx);

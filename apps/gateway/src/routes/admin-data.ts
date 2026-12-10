@@ -10,6 +10,8 @@ import {
   pruneTelemetry,
   recordAudit,
 } from "@glitchroute/storage";
+import { createSnapshot, deleteSnapshot, listSnapshots, readSnapshot, snapshotsAvailable } from "../backups";
+import { purgeCache } from "../cache";
 import { requireAdmin } from "../auth/admin";
 import type { Env, RequestContext } from "../env";
 import { json, readJson } from "../http";
@@ -20,6 +22,13 @@ export async function handleDataRoutes(
   path: string,
 ): Promise<Response | null> {
   const method = ctx.request.method;
+
+  if (path === "/admin/api/cache" && method === "DELETE") {
+    const admin = await requireAdmin(env, ctx.request);
+    const purged = await purgeCache(env);
+    await recordAudit(env.DB, { actor: admin.email, action: "cache.purged", detail: { purged } });
+    return json({ ok: true, purged });
+  }
 
   if (path === "/admin/api/overview" && method === "GET") {
     await requireAdmin(env, ctx.request);
@@ -60,6 +69,42 @@ export async function handleDataRoutes(
   if (path === "/admin/api/health" && method === "GET") {
     await requireAdmin(env, ctx.request);
     return json({ health: await listHealth(env.DB) });
+  }
+
+  if (path === "/admin/api/backups" && method === "GET") {
+    await requireAdmin(env, ctx.request);
+    return json({ available: snapshotsAvailable(env), snapshots: await listSnapshots(env) });
+  }
+
+  if (path === "/admin/api/backups" && method === "POST") {
+    const admin = await requireAdmin(env, ctx.request);
+    const body = asObject(await readJson(ctx.request).catch(() => ({})));
+    const reason = typeof body.reason === "string" && body.reason ? body.reason.slice(0, 60) : "manual";
+    const snapshot = await createSnapshot(env, reason);
+    await recordAudit(env.DB, { actor: admin.email, action: "backup.snapshot", target: snapshot.key });
+    return json(snapshot, 201);
+  }
+
+  const snapshotKey = path.startsWith("/admin/api/backups/") ? decodeURIComponent(path.slice(19)) : null;
+  if (snapshotKey && method === "GET") {
+    await requireAdmin(env, ctx.request);
+    const body = await readSnapshot(env, snapshotKey);
+    if (!body) throw GatewayError.notFound("Snapshot not found");
+    return new Response(body, {
+      status: 200,
+      headers: {
+        "content-type": "application/json; charset=utf-8",
+        "content-disposition": `attachment; filename="${snapshotKey.split("/").pop()}"`,
+        "cache-control": "no-store",
+      },
+    });
+  }
+
+  if (snapshotKey && method === "DELETE") {
+    const admin = await requireAdmin(env, ctx.request);
+    if (!(await deleteSnapshot(env, snapshotKey))) throw GatewayError.notFound("Snapshot not found");
+    await recordAudit(env.DB, { actor: admin.email, action: "backup.deleted", target: snapshotKey });
+    return json({ ok: true });
   }
 
   if (path === "/admin/api/backup/export" && method === "GET") {

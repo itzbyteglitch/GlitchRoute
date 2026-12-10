@@ -86,27 +86,14 @@ export function streamingResponse(input: StreamingInput): Response {
     ]);
   }
 
-  const reader = upstream.body?.getReader();
-  const stream = new ReadableStream<Uint8Array>({
+  // pipeThrough keeps the body inside the runtime's streaming pipeline; a hand-rolled
+  // ReadableStream with an async pull() makes the runtime report "code had hung".
+  const transform = new TransformStream<Uint8Array, Uint8Array>({
     start(controller) {
       for (const chunk of encoder.start()) controller.enqueue(chunk);
     },
-    async pull(controller) {
-      if (!reader) {
-        controller.close();
-        return;
-      }
-      const { value, done } = await reader.read();
-      if (done) {
-        buffer += decoder.decode();
-        emit(buffer, controller, true);
-        buffer = "";
-        for (const chunk of encoder.end(finishReason, usage)) controller.enqueue(chunk);
-        controller.close();
-        await finalize();
-        return;
-      }
-      buffer += decoder.decode(value, { stream: true });
+    transform(chunk, controller) {
+      buffer += decoder.decode(chunk, { stream: true });
       const lastBreak = buffer.lastIndexOf("\n\n");
       if (lastBreak >= 0) {
         const complete = buffer.slice(0, lastBreak + 2);
@@ -114,12 +101,18 @@ export function streamingResponse(input: StreamingInput): Response {
         emit(complete, controller, false);
       }
     },
-    async cancel() {
-      await reader?.cancel();
+    async flush(controller) {
+      buffer += decoder.decode();
+      emit(buffer, controller, true);
+      buffer = "";
+      for (const chunk of encoder.end(finishReason, usage)) controller.enqueue(chunk);
+      await finalize();
     },
   });
 
-  function emit(raw: string, controller: ReadableStreamDefaultController<Uint8Array>, final: boolean) {
+  const body = (upstream.body ?? new ReadableStream<Uint8Array>({ start: (c) => c.close() })).pipeThrough(transform);
+
+  function emit(raw: string, controller: TransformStreamDefaultController<Uint8Array>, final: boolean) {
     const blocks = raw.split("\n\n");
     if (!final) blocks.pop();
     for (const block of blocks) {
@@ -137,14 +130,19 @@ export function streamingResponse(input: StreamingInput): Response {
           };
         }
         if (parsed.delta?.finishReason) finishReason = normalizeFinish(parsed.delta.finishReason);
+        // A delta that only carries finish_reason/usage is re-emitted by encoder.end(); pushing it
+        // here would duplicate the terminal chunk.
         if (parsed.delta && !parsed.done) {
-          for (const chunk of encoder.push(parsed.delta)) controller.enqueue(chunk);
+          const { text, toolCall, error } = parsed.delta;
+          if (text || toolCall || error) {
+            for (const chunk of encoder.push(parsed.delta)) controller.enqueue(chunk);
+          }
         }
       }
     }
   }
 
-  return new Response(stream, {
+  return new Response(body, {
     status: 200,
     headers: {
       "content-type": "text/event-stream; charset=utf-8",

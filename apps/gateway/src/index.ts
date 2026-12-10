@@ -16,6 +16,8 @@ function protocolForPath(pathname: string): Protocol {
   return "openai";
 }
 
+const PRUNE_CRON = "17 3 * * *";
+
 function securityHeaders(response: Response): Response {
   const headers = new Headers(response.headers);
   const cookies = response.headers.getSetCookie?.() ?? [];
@@ -165,17 +167,21 @@ export default {
     }
   },
 
-  async scheduled(_event: ScheduledController, env: Env, executionCtx: ExecutionContext) {
-    const { pruneTelemetry, allSettings } = await import("@glitchroute/storage");
-    executionCtx.waitUntil(
-      (async () => {
-        const settings = await allSettings(env.DB);
-        await pruneTelemetry(
-          env.DB,
-          Number(settings["retention.usage_days"] ?? 30),
-          Number(settings["retention.log_days"] ?? 14),
-        );
-      })(),
-    );
+  async scheduled(event: ScheduledController, env: Env, executionCtx: ExecutionContext) {
+    const { pruneTelemetry, allSettings, clearExpiredCooldowns } = await import("@glitchroute/storage");
+    if (event.cron === PRUNE_CRON) {
+      executionCtx.waitUntil(
+        (async () => {
+          const settings = await allSettings(env.DB);
+          await pruneTelemetry(
+            env.DB,
+            Number(settings["retention.usage_days"] ?? 30),
+            Number(settings["retention.log_days"] ?? 14),
+          );
+        })(),
+      );
+      return;
+    }
+    executionCtx.waitUntil(clearExpiredCooldowns(env.DB));
   },
 };

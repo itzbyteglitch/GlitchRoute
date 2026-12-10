@@ -275,6 +275,18 @@ export async function markAccountFailure(db: D1Database, id: string, cooldownUnt
     .run();
 }
 
+/** Releases accounts whose cooldown has elapsed so they rejoin the pool and stop showing as degraded. */
+export async function clearExpiredCooldowns(db: D1Database): Promise<number> {
+  const result = await db
+    .prepare(
+      `UPDATE provider_accounts SET healthy = 1, backoff_level = 0, cooldown_until = NULL, updated_at = ?
+       WHERE cooldown_until IS NOT NULL AND cooldown_until <= ?`,
+    )
+    .bind(now(), now())
+    .run();
+  return result.meta.changes ?? 0;
+}
+
 export interface CredentialRow {
   id: string;
   provider_id: string;

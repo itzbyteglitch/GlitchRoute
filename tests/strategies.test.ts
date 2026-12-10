@@ -115,9 +115,16 @@ describe("routing strategies", () => {
     ).toBe("vision");
   });
 
-  it("excludes unhealthy accounts and respects the exclusion list", () => {
-    const unhealthy = [candidate({ accountId: "sick", healthy: false }), candidate({ accountId: "ok" })];
-    expect(selectCandidate(unhealthy, context()).candidate?.accountId).toBe("ok");
+  it("deprioritises unhealthy accounts, skips cooling ones and respects the exclusion list", () => {
+    const mixed = [candidate({ accountId: "sick", healthy: false }), candidate({ accountId: "ok" })];
+    expect(selectCandidate(mixed, context({ strategy: "auto" })).candidate?.accountId).toBe("ok");
+
+    const cooling = [candidate({ accountId: "cold", cooldownUntil: Date.now() + 60_000 })];
+    expect(selectCandidate(cooling, context()).candidate).toBeNull();
+
+    const released = [candidate({ accountId: "warm", healthy: false, cooldownUntil: Date.now() - 1_000 })];
+    expect(selectCandidate(released, context()).candidate?.accountId).toBe("warm");
+
     const excluded = selectCandidate(pool, context({ excluded: ["cheap", "fast", "big-quota"] }));
     expect(excluded.candidate).toBeNull();
     expect(excluded.reason).toContain("excluded");

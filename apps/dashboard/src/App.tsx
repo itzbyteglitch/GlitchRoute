@@ -11,6 +11,8 @@ const Combos = lazy(() => import("./pages/Combos"));
 const Analytics = lazy(() => import("./pages/Analytics"));
 const Logs = lazy(() => import("./pages/Logs"));
 const Settings = lazy(() => import("./pages/Settings"));
+const Landing = lazy(() => import("./pages/Landing"));
+const Critic = lazy(() => import("./pages/Critic"));
 
 export interface AuthStatus {
   initialized: boolean;
@@ -29,6 +31,7 @@ type PageId =
   | "models"
   | "routing"
   | "combos"
+  | "critic"
   | "settings";
 
 interface NavItem { id: PageId; label: string; icon: string; hint: string }
@@ -45,6 +48,7 @@ const NAV: Array<{ group: string; items: NavItem[] }> = [
     { id: "models", label: "Models", icon: "models", hint: "Catalog and pricing" },
     { id: "routing", label: "Routing", icon: "routing", hint: "Strategy and fallbacks" },
     { id: "combos", label: "Combos", icon: "combos", hint: "Model groups" },
+    { id: "critic", label: "Critic", icon: "critic", hint: "Gap analysis and router checklist" },
   ]},
   { group: "System", items: [
     { id: "settings", label: "Settings", icon: "settings", hint: "Retention and backups" },
@@ -114,7 +118,15 @@ export default function App() {
   }
 
   if (!status.initialized) return <Bootstrap onDone={refreshStatus} />;
-  if (!status.authenticated) return <Login onDone={refreshStatus} />;
+  if (!status.authenticated) {
+    return (
+      <Suspense fallback={<div className="auth-wrap"><Spinner /></div>}>
+        <Landing>
+          <Login embedded onDone={refreshStatus} />
+        </Landing>
+      </Suspense>
+    );
+  }
 
   const logout = async () => {
     try {
@@ -195,6 +207,7 @@ export default function App() {
               {page === "models" && <Models />}
               {page === "routing" && <Routing />}
               {page === "combos" && <Combos />}
+              {page === "critic" && <Critic />}
               {page === "analytics" && <Analytics />}
               {page === "logs" && <Logs />}
               {page === "settings" && <Settings onStatusChange={refreshStatus} />}
@@ -278,7 +291,7 @@ function Bootstrap({ onDone }: { onDone: () => Promise<void> }) {
   );
 }
 
-function Login({ onDone }: { onDone: () => Promise<void> }) {
+function Login({ onDone, embedded = false }: { onDone: () => Promise<void>; embedded?: boolean }) {
   const toast = useToast();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -301,8 +314,7 @@ function Login({ onDone }: { onDone: () => Promise<void> }) {
     }
   };
 
-  return (
-    <div className="auth-wrap">
+  const card = (
       <div className="card">
         <div className="auth-logo">
           <div className="brand-mark" />
@@ -324,6 +336,7 @@ function Login({ onDone }: { onDone: () => Promise<void> }) {
           <Button variant="primary" disabled={busy} type="submit">{busy ? <Spinner /> : "Sign in"}</Button>
         </form>
       </div>
-    </div>
   );
+  if (embedded) return card;
+  return <div className="auth-wrap">{card}</div>;
 }

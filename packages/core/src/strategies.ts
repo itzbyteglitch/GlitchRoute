@@ -197,11 +197,12 @@ function resolveStrategy(candidates: Candidate[], ctx: RoutingContext): Candidat
 export function selectCandidate(candidates: Candidate[], ctx: RoutingContext): SelectionResult {
   const considered = candidates.length;
   const excluded = new Set(ctx.excluded);
+  // Only an active cooldown takes a candidate out of the pool. The sticky `healthy` flag is a
+  // scoring signal (see healthScore); treating it as a hard gate would strand an account after a
+  // single rate limit until something else probed it.
   const eligible = candidates.filter(
     (c) =>
-      c.healthy &&
-      (c.cooldownUntil == null || c.cooldownUntil <= Date.now()) &&
-      !excluded.has(c.accountId),
+      (c.cooldownUntil == null || c.cooldownUntil <= Date.now()) && !excluded.has(c.accountId),
   );
   if (eligible.length === 0) {
     return {

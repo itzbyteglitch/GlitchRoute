@@ -50,6 +50,8 @@ const ICONS: Record<string, string> = {
   external: "M14 4h6v6M20 4l-8 8M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5",
   alert: "M12 4 2.5 20h19L12 4ZM12 10v4M12 17.5v.01",
   trash: "M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v6M14 11v6",
+  arrow: "M5 12h14M13 6l6 6-6 6",
+  critic: "M12 3l2.6 5.6L21 9.6l-4.5 4.2 1.1 6.2L12 17l-5.6 3 1.1-6.2L3 9.6l6.4-1",
 };
 
 export function Icon({ name, size = 16 }: { name: keyof typeof ICONS | string; size?: number }) {

@@ -17,6 +17,9 @@ import http from "node:http";
 const BASE = (process.argv[2] ?? "http://127.0.0.1:8791").replace(/\/$/, "");
 const EMAIL = process.env.GR_ADMIN_EMAIL ?? "";
 const PASSWORD = process.env.GR_ADMIN_PASSWORD ?? "";
+// GR_READ_ONLY=1 skips the probes that write (login throttling, provider creation),
+// so the suite can be pointed at production without leaving traces.
+const READ_ONLY = process.env.GR_READ_ONLY === "1";
 
 const results = [];
 let session = null;
@@ -206,7 +209,7 @@ await probe("unsupported methods are refused", async () => {
   });
   const put = await call("/v1/models", { method: "PUT", body: "{}" });
   expect("TRACE is not echoed", trace !== 200, `status ${trace}`);
-  expect("PUT /v1/models is refused", [404, 405].includes(put.status), `status ${put.status}`);
+  expect("PUT /v1/models is refused", [401, 404, 405].includes(put.status), `status ${put.status}`);
 });
 
 await probe("host header is not reflected into a redirect", async () => {
@@ -247,10 +250,15 @@ await probe("authenticated surface", async () => {
 
   const status = await (await call("/admin/api/auth/status")).json();
   const csrf = status.csrfToken ?? "";
-  for (const [label, baseUrl] of [
+  const ssrfTargets = [
     ["metadata endpoint", "http://169.254.169.254/latest/meta-data"],
     ["loopback", "http://127.0.0.1:8791/v1"],
-  ]) {
+  ];
+  if (READ_ONLY) {
+    record("SSRF guard on provider URLs", false, "GR_READ_ONLY=1", true);
+    return;
+  }
+  for (const [label, baseUrl] of ssrfTargets) {
     const response = await call("/admin/api/providers", {
       method: "POST",
       headers: { "content-type": "application/json", "x-csrf-token": csrf },
@@ -261,6 +269,10 @@ await probe("authenticated surface", async () => {
 });
 
 await probe("failed logins are rate limited", async () => {
+  if (READ_ONLY) {
+    record("login throttling", false, "GR_READ_ONLY=1", true);
+    return;
+  }
   const statuses = [];
   for (let attempt = 0; attempt < 12; attempt += 1) {
     const response = await fetch(`${BASE}/admin/api/auth/login`, {

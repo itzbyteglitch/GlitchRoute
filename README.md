@@ -318,10 +318,16 @@ The theme bootstrap is a file (`/theme-init.js`) rather than an inline script so
 - Sessions are HttpOnly, Secure and SameSite=Strict with a 12-hour expiry. Mutations need a CSRF
   token, and login attempts are rate limited.
 - API responses are `no-store`; the only cacheable endpoint is `/api/stats` (aggregate counts, 60s).
+- `/admin/api/*` is same-origin only: no CORS headers on responses or preflights, so a browser
+  cannot read admin data even if a session cookie were ever sent cross-site. `/v1/*` keeps
+  `access-control-allow-origin: *` because its credential is a bearer key, not a cookie.
 - The static shell is covered by the same CSP as the API, enforced by `_headers` rather than the
   Worker, so a page served straight from the edge cannot skip it.
 - Rotate `ENCRYPTION_KEY` only with a re-encryption migration: existing ciphertexts are bound to
   the current key.
+
+`scripts/security-probe.mjs` is the adversarial suite behind the last audit: it needs no
+dependencies and exits non-zero on any finding.
 
 ## Troubleshooting
 

@@ -137,6 +137,39 @@ curl ${BASE}/v1/chat/completions \\
     ),
   },
   {
+    id: "playground",
+    title: "Playground",
+    group: "Start here",
+    keywords: "playground request builder test key protocol openai anthropic gemini curl",
+    body: (
+      <>
+        <p>
+          <a href="/playground">/playground</a> sends a real request through this deployment. Pick a
+          protocol, paste a client key and edit the body; the response pane shows the status, the
+          routing headers and the raw JSON, and the cURL block below is the same call with
+          placeholders substituted so it is safe to paste into a ticket.
+        </p>
+        <table className="d-table">
+          <thead><tr><th>Protocol</th><th>Endpoint the page calls</th></tr></thead>
+          <tbody>
+            <tr><td>OpenAI · chat completions</td><td><code>POST /v1/chat/completions</code></td></tr>
+            <tr><td>Anthropic · messages</td><td><code>POST /v1/messages</code></td></tr>
+            <tr><td>Gemini · generateContent</td><td><code>{"POST /v1beta/models/{model}:generateContent"}</code></td></tr>
+          </tbody>
+        </table>
+        <p>
+          The key lives in the page's memory for as long as the tab is open. It is not written to
+          storage, not sent anywhere except this deployment, and not logged by the page.
+        </p>
+        <Note title="Reading the answer">
+          A <code>401</code> means the key was rejected — the gateway is reachable. A <code>429</code>
+          with <code>code: quota_exceeded</code> comes from the upstream provider, not from
+          GlitchRoute: check the account's quota and cooldown in the control plane.
+        </Note>
+      </>
+    ),
+  },
+  {
     id: "local",
     title: "Local development",
     group: "Start here",

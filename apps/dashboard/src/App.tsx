@@ -124,17 +124,27 @@ export default function App() {
       document.title = "Docs · GlitchRoute";
       return;
     }
+    if (isPlaygroundPath()) {
+      document.title = "Playground · GlitchRoute";
+      return;
+    }
+    if (isSigninPath()) {
+      document.title = "Sign in · GlitchRoute";
+      return;
+    }
     document.title = status && !status.authenticated
       ? "GlitchRoute — one endpoint, every model"
       : "GlitchRoute · Control Plane";
   }, [status]);
 
+  // Only the control plane keeps a page hash; public routes must stay clean enough to share.
   useEffect(() => {
-    if (isDocsPath()) return;
+    if (!status?.authenticated) return;
+    if (isDocsPath() || isPlaygroundPath() || isSigninPath()) return;
     window.location.hash = page;
     window.scrollTo({ top: 0 });
     setNavOpen(false);
-  }, [page]);
+  }, [page, status?.authenticated]);
 
   useEffect(() => {
     const onHashChange = () => {

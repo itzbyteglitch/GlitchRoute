@@ -186,7 +186,8 @@ export default {
       throw GatewayError.notFound("Not found");
     } catch (error) {
       const gatewayError = toGatewayError(error);
-      return securityHeaders(errorResponse(gatewayError, protocolForPath(url.pathname), requestId));
+      const response = securityHeaders(errorResponse(gatewayError, protocolForPath(url.pathname), requestId));
+      return url.pathname.startsWith("/admin/") ? stripCors(response) : response;
     }
   },
 

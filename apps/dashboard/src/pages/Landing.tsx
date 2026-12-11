@@ -231,6 +231,7 @@ export default function Landing() {
                 </svg>
               </a>
               <a className="lp-btn" href="/docs#quickstart">Quickstart</a>
+              <a className="lp-btn" href="/playground">Playground</a>
             </div>
             <p className="lp-note">
               Documentation is public, no signup. The control plane is a single-administrator

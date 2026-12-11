@@ -1,6 +1,8 @@
 import { Suspense, lazy, useCallback, useEffect, useState } from "react";
 import { ApiError, api, setCsrf } from "./api";
 import { Badge, Button, ErrorBoundary, Field, Icon, RepoButton, SiteFooter, Skeleton, Spinner, useToast } from "./ui";
+import { applyTheme, initialTheme, persistTheme, pinThemeInUrl, themeFromUrl, type Theme } from "./theme";
+import { BrandMark } from "./BrandMark";
 
 const Overview = lazy(() => import("./pages/Overview"));
 const ApiKeys = lazy(() => import("./pages/ApiKeys"));
@@ -12,6 +14,7 @@ const Analytics = lazy(() => import("./pages/Analytics"));
 const Logs = lazy(() => import("./pages/Logs"));
 const Settings = lazy(() => import("./pages/Settings"));
 const Landing = lazy(() => import("./pages/Landing"));
+const Docs = lazy(() => import("./pages/Docs"));
 const Critic = lazy(() => import("./pages/Critic"));
 
 export interface AuthStatus {
@@ -60,17 +63,21 @@ const TITLES: Record<PageId, { title: string; hint: string }> = Object.fromEntri
   PAGES.map((item) => [item.id, { title: item.label, hint: item.hint }]),
 ) as Record<PageId, { title: string; hint: string }>;
 
+const isDocsPath = () => window.location.pathname.replace(/\/+$/, "") === "/docs";
+
 function useTheme() {
-  const [theme, setTheme] = useState<"light" | "dark">(() => {
-    const stored = localStorage.getItem("gr-theme");
-    if (stored === "light" || stored === "dark") return stored;
-    return window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
-  });
+  const [pinned] = useState(() => themeFromUrl() !== null);
+  const [theme, setTheme] = useState<Theme>(initialTheme);
   useEffect(() => {
-    document.documentElement.dataset.theme = theme;
-    localStorage.setItem("gr-theme", theme);
-  }, [theme]);
-  return { theme, toggle: () => setTheme((current) => (current === "dark" ? "light" : "dark")) };
+    applyTheme(theme);
+    if (pinned) pinThemeInUrl(theme);
+    else persistTheme(theme);
+  }, [theme, pinned]);
+  return {
+    theme,
+    pinned,
+    toggle: () => setTheme((current) => (current === "dark" ? "light" : "dark")),
+  };
 }
 
 export default function App() {
@@ -80,7 +87,7 @@ export default function App() {
     return PAGES.some((item) => item.id === hash) ? (hash as PageId) : "overview";
   });
   const [navOpen, setNavOpen] = useState(false);
-  const { theme, toggle } = useTheme();
+  const { theme, pinned, toggle } = useTheme();
   const toast = useToast();
 
   const refreshStatus = useCallback(async () => {
@@ -95,6 +102,17 @@ export default function App() {
   useEffect(() => { void refreshStatus(); }, [refreshStatus]);
 
   useEffect(() => {
+    if (isDocsPath()) {
+      document.title = "Docs · GlitchRoute";
+      return;
+    }
+    document.title = status && !status.authenticated
+      ? "GlitchRoute — one endpoint, every model"
+      : "GlitchRoute · Control Plane";
+  }, [status]);
+
+  useEffect(() => {
+    if (isDocsPath()) return;
     window.location.hash = page;
     window.scrollTo({ top: 0 });
     setNavOpen(false);
@@ -108,6 +126,14 @@ export default function App() {
     window.addEventListener("hashchange", onHashChange);
     return () => window.removeEventListener("hashchange", onHashChange);
   }, []);
+
+  if (isDocsPath()) {
+    return (
+      <Suspense fallback={<div className="auth-wrap"><Spinner /></div>}>
+        <Docs />
+      </Suspense>
+    );
+  }
 
   if (!status) {
     return (
@@ -143,7 +169,7 @@ export default function App() {
       <div className="scrim" onClick={() => setNavOpen(false)} aria-hidden="true" />
       <aside className="sidebar" aria-label="Primary navigation">
         <div className="brand">
-          <div className="brand-mark" />
+          <BrandMark />
           <div>
             <div className="brand-name">GlitchRoute</div>
             <div className="brand-sub">Control Plane</div>
@@ -169,6 +195,7 @@ export default function App() {
         </nav>
         <div className="sidebar-foot">
           <span className="mono" title={status.email ?? ""}>{status.email}</span>
+          <a className="sidebar-docs" href="/docs">Docs ↗</a>
         </div>
       </aside>
 
@@ -177,11 +204,17 @@ export default function App() {
           <Button variant="ghost" size="sm" aria-label="Open navigation" aria-expanded={navOpen} onClick={() => setNavOpen(true)}>
             <Icon name="menu" size={18} />
           </Button>
-          <div className="brand-mark" style={{ width: 22, height: 22 }} />
+          <BrandMark size={22} />
           <strong style={{ fontSize: 14 }}>{TITLES[page].title}</strong>
           <span className="topbar-spacer" />
           <RepoButton compact className="mobile-repo" />
-          <Button variant="ghost" size="sm" aria-label="Toggle theme" onClick={toggle}>
+          <Button
+            variant="ghost"
+            size="sm"
+            aria-label="Toggle theme"
+            onClick={toggle}
+            title={pinned ? "Theme pinned by the URL (?ui=…)" : "Toggle theme"}
+          >
             <Icon name={theme === "dark" ? "sun" : "moon"} size={16} />
           </Button>
         </div>
@@ -193,7 +226,13 @@ export default function App() {
           <Badge tone={status.environment === "production" ? "good" : "default"}>
             <span className="dot" /> {status.environment}
           </Badge>
-          <Button variant="ghost" size="sm" aria-label="Toggle colour theme" onClick={toggle} title="Toggle theme">
+          <Button
+            variant="ghost"
+            size="sm"
+            aria-label="Toggle colour theme"
+            onClick={toggle}
+            title={pinned ? "Theme pinned by the URL (?ui=…)" : "Toggle theme"}
+          >
             <Icon name={theme === "dark" ? "sun" : "moon"} size={16} />
           </Button>
           <Button variant="ghost" size="sm" onClick={logout}>Sign out</Button>
@@ -266,7 +305,7 @@ function Bootstrap({ onDone }: { onDone: () => Promise<void> }) {
     <div className="auth-wrap">
       <div className="card">
         <div className="auth-logo">
-          <div className="brand-mark" />
+          <BrandMark />
           <div>
             <div className="brand-name">GlitchRoute</div>
             <div className="brand-sub">First-run setup</div>
@@ -320,7 +359,7 @@ function Login({ onDone, embedded = false }: { onDone: () => Promise<void>; embe
   const card = (
       <div className="card">
         <div className="auth-logo">
-          <div className="brand-mark" />
+          <BrandMark />
           <div>
             <div className="brand-name">GlitchRoute</div>
             <div className="brand-sub">Control Plane</div>

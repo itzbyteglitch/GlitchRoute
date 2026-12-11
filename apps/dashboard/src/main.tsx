@@ -2,6 +2,7 @@ import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import App from "./App";
 import { ToastProvider } from "./ui";
+import "./fonts.css";
 import "./styles.css";
 
 const CHUNK_RELOAD_KEY = "glitchroute:chunk-reload";

@@ -8,5 +8,14 @@
 /index.html
   Cache-Control: no-store
 
+/docs
+  Cache-Control: no-store
+
+/fonts/*
+  Cache-Control: public, max-age=604800
+
+/brand/*
+  Cache-Control: public, max-age=604800
+
 /assets/*
   Cache-Control: public, max-age=31536000, immutable

@@ -1,4 +1,17 @@
-import { Component, createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import {
+  Component,
+  cloneElement,
+  createContext,
+  isValidElement,
+  useCallback,
+  useContext,
+  useEffect,
+  useId,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
 
 type ToastKind = "good" | "bad" | "info";
 interface Toast { id: number; kind: ToastKind; message: string }
@@ -182,11 +195,18 @@ export function SiteFooter() {
 }
 
 export function Field({ label, hint, children }: { label: string; hint?: string; children: ReactNode }) {
+  const generated = useId();
+  const child = isValidElement<{ id?: string; "aria-describedby"?: string }>(children) ? children : null;
+  const id = child?.props.id ?? generated;
+  const describedBy = [child?.props["aria-describedby"], hint ? `${id}-hint` : null].filter(Boolean).join(" ") || undefined;
+  const control = child
+    ? cloneElement(child, { id, "aria-describedby": describedBy })
+    : children;
   return (
     <div className="field">
-      <label>{label}</label>
-      {children}
-      {hint && <span className="hint">{hint}</span>}
+      <label htmlFor={id}>{label}</label>
+      {control}
+      {hint && <span className="hint" id={`${id}-hint`}>{hint}</span>}
     </div>
   );
 }

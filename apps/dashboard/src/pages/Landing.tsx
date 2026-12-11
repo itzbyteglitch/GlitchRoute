@@ -1,59 +1,98 @@
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { Icon, RepoButton, SiteFooter } from "../ui";
+import { useCallback, useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
+import { BrandMark } from "../BrandMark";
+import "../landing.css";
 
-const PROVIDERS = [
-  "OpenAI", "Anthropic", "Gemini", "Groq", "Mistral", "Cohere", "DeepSeek", "Together",
-  "Fireworks", "OpenRouter", "xAI", "Perplexity", "Cerebras", "DeepInfra", "Hyperbolic",
-  "Nebius", "Novita", "SambaNova", "Qwen", "Moonshot", "Zhipu", "Nvidia NIM", "Bedrock",
-  "Vertex", "Azure OpenAI", "Scaleway", "Upstage", "Replicate", "Voyage", "Baseten",
+const STRATEGIES = [
+  ["auto", "rules + score"],
+  ["priority", "ordered tiers"],
+  ["weighted", "share of traffic"],
+  ["round-robin", "rotation"],
+  ["least-used", "oldest first"],
+  ["p2c", "power of two"],
+  ["cost-optimized", "cheapest blend"],
+  ["quota-weighted", "headroom share"],
+  ["headroom", "most remaining"],
+  ["reset-aware", "soonest reset"],
+  ["reset-window", "window order"],
+  ["expiry-first", "use it or lose it"],
+  ["context-optimized", "smallest fit"],
+  ["context-relay", "largest window"],
+  ["cache-optimized", "best hit rate"],
+  ["lkgp", "last known good"],
+  ["fusion", "winner voting"],
+  ["jev", "local classifier"],
+  ["pipeline", "tiered stages"],
+  ["fill-first", "drain in order"],
+  ["strict-random", "deck shuffle"],
+  ["random", "uniform"],
+] as const;
+
+const PROTOCOLS = [
+  ["POST /v1/chat/completions", "OpenAI", "JSON + SSE", "tools, JSON mode, streaming"],
+  ["POST /v1/messages", "Anthropic", "JSON + SSE", "count_tokens included"],
+  ["POST /v1beta/models/{m}:generateContent", "Gemini", "JSON + SSE", "stream variant supported"],
+  ["POST /v1/embeddings", "OpenAI", "JSON", "vectors, batched input"],
+  ["POST /v1/responses", "OpenAI", "JSON", "non-streaming"],
+  ["GET /v1/models", "OpenAI", "JSON", "catalogue with pricing"],
+  ["POST /mcp", "MCP", "JSON-RPC", "models, health, preview, chat"],
+  ["POST /a2a", "A2A", "JSON-RPC", "agent card at /.well-known"],
 ];
 
-const FEATURES = [
+const FAQ = [
   {
-    icon: "routing",
-    title: "Strategy engine",
-    body: "Priority, weighted, round-robin, least-used, p2c, strict-random, deck and auto — scored on health, cost, quota and latency on every request.",
+    q: "Do I need an account to read the docs?",
+    a: "No. The documentation is public and unauthenticated. Only the control plane behind /admin/api needs the single administrator session.",
   },
   {
-    icon: "providers",
-    title: "Quota-aware fallback",
-    body: "Accounts cool down on rate limits, retry with jittered backoff, and rejoin the pool the moment their window reopens.",
+    q: "What happens when a provider returns 429 or runs out of credit?",
+    a: "The account enters a cooldown, the request is retried down the ranked candidate list with jittered backoff, and the ledger records why the first choice was skipped. A 402 quota cap cools the account for five minutes.",
   },
   {
-    icon: "combos",
-    title: "Combos",
-    body: "Publish one model name backed by many upstreams. Callers never learn which provider answered.",
+    q: "Can I keep using the OpenAI SDK?",
+    a: "Yes. Point base_url at the gateway and use an sk_gr_ key. The Anthropic and Gemini SDKs work the same way, against their own paths.",
   },
   {
-    icon: "models",
-    title: "Live catalog",
-    body: "Models discovered from upstreams with context windows, capability flags and per-million pricing.",
+    q: "Where are provider credentials stored?",
+    a: "In D1, encrypted with AES-256-GCM using the ENCRYPTION_KEY secret. They are never returned by the API; the UI shows a masked fingerprint only.",
   },
   {
-    icon: "logs",
-    title: "Request ledger",
-    body: "Every call logged with resolved model, provider, latency, tokens and cost — searchable and prunable.",
+    q: "Is there a free path?",
+    a: "Yes. Workers AI is wired through the AI binding with no credential, so the catalogue works without paying a provider. Free upstream tiers are rate limited per IP and will cool down like any other account.",
   },
   {
-    icon: "keys",
-    title: "Keyed access",
-    body: "Hashed sk_gr_ keys, per-key quotas, rotation and instant revocation. Plaintext is shown once.",
+    q: "Can I link straight to dark mode?",
+    a: "Add ?ui=dark or ?ui=light to any URL — landing, docs or control plane. The parameter beats your saved preference, so a shared link always opens in the theme you meant. The toggle rewrites the parameter instead of overriding it, which keeps the URL honest.",
   },
 ];
 
-const STRATEGY_ROWS = [
-  { name: "OpenRouter · sonnet", score: 0.91, cost: "$3.00", tag: "primary" },
-  { name: "Groq · llama-4-70b", score: 0.74, cost: "$0.59", tag: "fallback" },
-  { name: "Gemini · 4-neon", score: 0.62, cost: "$0.35", tag: "cheap" },
-  { name: "Cerebras · qwen-3", score: 0.41, cost: "$0.12", tag: "cold" },
-];
+const EXAMPLES = {
+  curl: `export GR=https://glitchroute.itzbyteglitch.workers.dev
+curl "$GR/v1/chat/completions" \\
+  -H "Authorization: Bearer $GLITCH_KEY" \\
+  -H "Content-Type: application/json" \\
+  -d '{
+    "model": "auto",
+    "stream": true,
+    "messages": [
+      { "role": "user", "content": "Explain p2c routing" }
+    ]
+  }'`,
+  python: `import os
+from openai import OpenAI
 
-const jump = (id: string) => (event: React.MouseEvent) => {
-  event.preventDefault();
-  document.getElementById(id)?.scrollIntoView({ behavior: "smooth", block: "start" });
+client = OpenAI(
+    base_url="https://glitchroute.itzbyteglitch.workers.dev/v1",
+    api_key=os.environ["GLITCH_KEY"],
+)
+
+stream = client.chat.completions.create(
+    model="auto",
+    messages=[{"role": "user", "content": "Summarise this diff"}],
+    stream=True,
+)`,
 };
 
-function useInView<T extends HTMLElement>() {
+function useInView<T extends HTMLElement>(threshold = 0.15) {
   const ref = useRef<T | null>(null);
   const [seen, setSeen] = useState(false);
   useEffect(() => {
@@ -66,213 +105,53 @@ function useInView<T extends HTMLElement>() {
           observer.disconnect();
         }
       },
-      { threshold: 0.18, rootMargin: "0px 0px -40px 0px" },
+      { threshold, rootMargin: "0px 0px -60px 0px" },
     );
     observer.observe(node);
     return () => observer.disconnect();
-  }, [seen]);
+  }, [seen, threshold]);
   return { ref, seen };
 }
 
-function Reveal({ children, delay = 0, className = "" }: { children: ReactNode; delay?: number; className?: string }) {
+function Reveal({ children, index = 0, className = "" }: { children: ReactNode; index?: number; className?: string }) {
   const { ref, seen } = useInView<HTMLDivElement>();
   return (
-    <div ref={ref} className={`reveal${seen ? " in" : ""} ${className}`} style={{ transitionDelay: `${delay}ms` }}>
+    <div ref={ref} className={`lp-reveal${seen ? " in" : ""} ${className}`} style={{ "--i": index } as CSSProperties}>
       {children}
     </div>
   );
 }
 
-function Counter({ to, suffix = "" }: { to: number; suffix?: string }) {
-  const { ref, seen } = useInView<HTMLSpanElement>();
-  const [value, setValue] = useState(0);
-  useEffect(() => {
-    if (!seen) return;
-    const start = performance.now();
-    let frame = 0;
-    const tick = (now: number) => {
-      const progress = Math.min(1, (now - start) / 1200);
-      setValue(to * (1 - Math.pow(1 - progress, 3)));
-      if (progress < 1) frame = requestAnimationFrame(tick);
-    };
-    frame = requestAnimationFrame(tick);
-    return () => cancelAnimationFrame(frame);
-  }, [seen, to]);
+function Copy({ text }: { text: string }) {
+  const [copied, setCopied] = useState(false);
+  const timer = useRef<number | undefined>(undefined);
+  const copy = useCallback(() => {
+    void navigator.clipboard?.writeText(text).then(() => {
+      setCopied(true);
+      window.clearTimeout(timer.current);
+      timer.current = window.setTimeout(() => setCopied(false), 1600);
+    });
+  }, [text]);
+  useEffect(() => () => window.clearTimeout(timer.current), []);
   return (
-    <span ref={ref}>
-      {Math.round(value)}
-      {suffix}
-    </span>
+    <button type="button" className="lp-copy" data-copied={copied} onClick={copy} aria-live="polite">
+      {copied ? "copied" : "copy"}
+    </button>
   );
 }
 
-/** Node graph with packets travelling along edges — the routing metaphor, drawn live. */
-function RouteField() {
-  const canvasRef = useRef<HTMLCanvasElement | null>(null);
-  useEffect(() => {
-    const canvas = canvasRef.current;
-    const context = canvas?.getContext("2d");
-    if (!canvas || !context) return;
-    const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-
-    let width = 0;
-    let height = 0;
-    let frame = 0;
-    const nodes: Array<{ x: number; y: number; r: number; hub: boolean }> = [];
-    const packets: Array<{ from: number; t: number; speed: number }> = [];
-
-    const resize = () => {
-      const ratio = window.devicePixelRatio || 1;
-      width = canvas.clientWidth;
-      height = canvas.clientHeight;
-      canvas.width = width * ratio;
-      canvas.height = height * ratio;
-      context.setTransform(ratio, 0, 0, ratio, 0, 0);
-      nodes.length = 0;
-      const columns = width > 900 ? 4 : 3;
-      for (let c = 0; c < columns; c++) {
-        const count = c === columns - 1 ? 1 : 3;
-        for (let i = 0; i < count; i++) {
-          nodes.push({
-            x: (width / (columns + 1)) * (c + 1),
-            y: (height / (count + 1)) * (i + 1),
-            r: c === columns - 1 ? 5 : 3,
-            hub: c === columns - 1,
-          });
-        }
-      }
-    };
-
-    const spawn = () => {
-      if (nodes.length < 2) return;
-      packets.push({ from: Math.floor(Math.random() * (nodes.length - 1)), t: 0, speed: 0.004 + Math.random() * 0.006 });
-    };
-
-    const draw = () => {
-      context.clearRect(0, 0, width, height);
-      const accent = getComputedStyle(document.documentElement).getPropertyValue("--accent").trim() || "#a855f7";
-      const hub = nodes[nodes.length - 1];
-      if (!hub) return;
-
-      context.lineWidth = 1;
-      for (const node of nodes.slice(0, -1)) {
-        context.strokeStyle = "rgba(110,132,142,0.32)";
-        context.beginPath();
-        context.moveTo(node.x, node.y);
-        context.bezierCurveTo(node.x + (hub.x - node.x) * 0.4, node.y, node.x + (hub.x - node.x) * 0.6, hub.y, hub.x, hub.y);
-        context.stroke();
-      }
-
-      for (const node of nodes) {
-        context.beginPath();
-        context.arc(node.x, node.y, node.r, 0, Math.PI * 2);
-        context.fillStyle = node.hub ? accent : "rgba(110,132,142,0.75)";
-        context.fill();
-        if (node.hub) {
-          context.beginPath();
-          context.arc(node.x, node.y, node.r + 6 + Math.sin(Date.now() / 600) * 2, 0, Math.PI * 2);
-          context.strokeStyle = "rgba(216,255,0,0.35)";
-          context.stroke();
-        }
-      }
-
-      for (const packet of packets) {
-        const a = nodes[packet.from];
-        if (!a) continue;
-        const t = packet.t;
-        const cx = a.x + (hub.x - a.x) * 0.4;
-        const dx = a.x + (hub.x - a.x) * 0.6;
-        const x =
-          Math.pow(1 - t, 3) * a.x + 3 * Math.pow(1 - t, 2) * t * cx + 3 * (1 - t) * t * t * dx + t * t * t * hub.x;
-        const y =
-          Math.pow(1 - t, 3) * a.y + 3 * Math.pow(1 - t, 2) * t * a.y + 3 * (1 - t) * t * t * hub.y + t * t * t * hub.y;
-        context.beginPath();
-        context.arc(x, y, 2.2, 0, Math.PI * 2);
-        context.fillStyle = accent;
-        context.shadowColor = accent;
-        context.shadowBlur = 12;
-        context.fill();
-        context.shadowBlur = 0;
-        packet.t += packet.speed;
-      }
-      for (let i = packets.length - 1; i >= 0; i--) {
-        if (packets[i]!.t >= 1) packets.splice(i, 1);
-      }
-    };
-
-    const loop = () => {
-      draw();
-      frame = requestAnimationFrame(loop);
-    };
-
-    resize();
-    window.addEventListener("resize", resize);
-    if (reduced) {
-      draw();
-      return () => window.removeEventListener("resize", resize);
-    }
-    loop();
-    spawn();
-    const spawner = window.setInterval(spawn, 420);
-    return () => {
-      cancelAnimationFrame(frame);
-      window.clearInterval(spawner);
-      window.removeEventListener("resize", resize);
-    };
-  }, []);
-
-  return <canvas ref={canvasRef} className="route-field" aria-hidden="true" />;
-}
-
-function ScoreTicker() {
-  const [rows, setRows] = useState(STRATEGY_ROWS);
-  useEffect(() => {
-    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
-    const timer = window.setInterval(() => {
-      setRows((current) =>
-        current
-          .map((row) => ({ ...row, score: Math.min(0.99, Math.max(0.18, row.score + (Math.random() - 0.5) * 0.12)) }))
-          .sort((a, b) => b.score - a.score),
-      );
-    }, 2200);
-    return () => window.clearInterval(timer);
-  }, []);
-
+function Code({ label, code }: { label: string; code: string }) {
   return (
-    <div className="ticker-card" aria-hidden="true">
-      <div className="ticker-head">
-        <span className="ticker-dot" />
-        route.plan()
-        <span className="ticker-meta">live scoring</span>
-      </div>
-      {rows.map((row) => (
-        <div className="ticker-row" key={row.name}>
-          <div className="ticker-label">
-            <span>{row.name}</span>
-            <span className="ticker-tag">{row.tag}</span>
-          </div>
-          <div className="ticker-bar">
-            <span style={{ width: `${row.score * 100}%` }} />
-          </div>
-          <span className="ticker-cost">{row.cost}</span>
-        </div>
-      ))}
-    </div>
+    <figure className="lp-code">
+      <figcaption className="lp-code-head">
+        <span>{label}</span>
+        <Copy text={code} />
+      </figcaption>
+      <pre>
+        <code>{code}</code>
+      </pre>
+    </figure>
   );
-}
-
-function ScrollProgress() {
-  const [progress, setProgress] = useState(0);
-  useEffect(() => {
-    const onScroll = () => {
-      const max = document.documentElement.scrollHeight - window.innerHeight;
-      setProgress(max > 0 ? window.scrollY / max : 0);
-    };
-    onScroll();
-    window.addEventListener("scroll", onScroll, { passive: true });
-    return () => window.removeEventListener("scroll", onScroll);
-  }, []);
-  return <div className="scroll-progress" style={{ transform: `scaleX(${progress})` }} aria-hidden="true" />;
 }
 
 interface LiveStats {
@@ -281,8 +160,9 @@ interface LiveStats {
   strategies: number;
 }
 
+const MARK = <BrandMark className="lp-mark" size={26} />;
+
 export default function Landing({ children }: { children: ReactNode }) {
-  const marquee = useMemo(() => [...PROVIDERS, ...PROVIDERS], []);
   const [stats, setStats] = useState<LiveStats | null>(null);
 
   useEffect(() => {
@@ -298,204 +178,421 @@ export default function Landing({ children }: { children: ReactNode }) {
     };
   }, []);
 
-  useEffect(() => {
-    const previous = document.title;
-    document.title = "GlitchRoute — one endpoint, every model";
-    return () => {
-      document.title = previous;
-    };
-  }, []);
-
   return (
-    <div className="landing">
-      <ScrollProgress />
-      <div className="landing-aurora" aria-hidden="true">
-        <span className="aurora-blob a" />
-        <span className="aurora-blob b" />
-        <span className="aurora-blob c" />
-        <span className="landing-grid" />
-      </div>
+    <div className="lp">
+      <a className="lp-skip" href="#lp-main">Skip to content</a>
 
-      <header className="landing-nav">
-        <div className="brand">
-          <div className="brand-mark" />
-          <div>
-            <div className="brand-name">GlitchRoute</div>
-            <div className="brand-sub">AI Gateway</div>
-          </div>
-        </div>
-        <nav className="landing-links" aria-label="Sections">
-          <a href="#features" onClick={jump("features")}>Features</a>
-          <a href="#routing" onClick={jump("routing")}>Routing</a>
-          <a href="#providers" onClick={jump("providers")}>Providers</a>
-          <a href="#start" onClick={jump("start")}>Quickstart</a>
+      <header className="lp-nav">
+        <a className="lp-brand" href="/" aria-label="GlitchRoute home">
+          {MARK}
+          <span>
+            <span className="lp-wordmark">GlitchRoute</span>
+            <span className="lp-wordmark-sub">AI gateway</span>
+          </span>
+        </a>
+        <nav className="lp-nav-links" aria-label="Sections">
+          <a href="#routing">Routing</a>
+          <a href="#protocols">Protocols</a>
+          <a href="#reliability">Reliability</a>
+          <a href="/docs">Docs</a>
         </nav>
-        <div className="landing-actions">
-          <RepoButton />
-          <a className="btn primary landing-cta" href="#signin" onClick={jump("signin")}>Sign in</a>
+        <div className="lp-nav-actions">
+          <a
+            className="lp-btn lp-btn--quiet"
+            href="https://github.com/itzbyteglitch/GlitchRoute"
+            target="_blank"
+            rel="noreferrer noopener"
+          >
+            GitHub
+          </a>
+          <a className="lp-btn" href="#access">Sign in</a>
         </div>
       </header>
 
-      <main>
-        <section className="landing-hero">
-          <RouteField />
-          <div className="hero-copy">
-            <span className="hero-pill">
-              <span className="pulse-dot" /> production · Cloudflare edge
-            </span>
-            <h1 className="hero-title">
-              <span className="word" style={{ animationDelay: "0ms" }}>One</span>
-              <span className="word" style={{ animationDelay: "90ms" }}>endpoint.</span>
-              <span className="hero-accent word" style={{ animationDelay: "180ms" }}>Every model.</span>
+      <main className="lp-main" id="lp-main">
+        <section className="lp-hero">
+          <div>
+            <p className="lp-eyebrow">Cloudflare edge · OpenAI, Anthropic, Gemini</p>
+            <h1 className="lp-title">
+              <span className="lp-line"><span>One endpoint.</span></span>
+              <span className="lp-line"><span><em>Every model.</em></span></span>
             </h1>
-            <p className="hero-sub">
-              GlitchRoute is a routing layer for LLM traffic: OpenAI, Anthropic and Gemini compatible
-              endpoints in front of every provider you own, with quota-aware fallback, combos and a
-              request ledger that explains each decision.
+            <p className="lp-lede">
+              A routing layer in front of every provider you already pay for. One base URL, one key,
+              and a decision record that says <strong>which account answered, what it cost, and why</strong>.
+              Fallback is the default state, not an error path.
             </p>
-            <div className="hero-actions">
-              <a className="btn primary" href="#signin" onClick={jump("signin")}>
-                Open the control plane <Icon name="arrow" size={14} />
+            <div className="lp-cta">
+              <a className="lp-btn lp-btn--primary" href="#access">
+                Open the control plane
+                <svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth="1.4" aria-hidden="true">
+                  <path d="M2 6h8M6.5 2.5 10 6l-3.5 3.5" />
+                </svg>
               </a>
-              <a className="btn" href="#start" onClick={jump("start")}>Copy the curl</a>
+              <a className="lp-btn" href="/docs">Read the docs</a>
             </div>
-            <dl className="hero-stats">
-              <div>
-                <dt>Providers</dt>
-                <dd>
-                  <Counter to={stats ? stats.providers : 50} suffix={stats ? "" : "+"} />
-                </dd>
-              </div>
-              <div>
-                <dt>Models</dt>
-                <dd><Counter to={stats?.models || 436} /></dd>
-              </div>
-              <div>
-                <dt>Strategies</dt>
-                <dd><Counter to={stats?.strategies || 13} /></dd>
-              </div>
-              <div>
-                <dt>Cold starts</dt>
-                <dd><Counter to={0} /></dd>
-              </div>
-            </dl>
+            <p className="lp-note">
+              Documentation is public, no signup. One administrator owns the control plane.
+            </p>
           </div>
-          <div className="hero-side">
-            <ScoreTicker />
-            <div className="hero-terminal">
-              <div className="terminal-bar">
-                <span /><span /><span />
-                <em>POST /v1/chat/completions</em>
-              </div>
-              <pre>
-                <code>
-                  <span className="tok-key">curl</span> $GLITCHROUTE/v1/chat/completions \{"\n"}
-                  {"  "}-H <span className="tok-str">&quot;Authorization: Bearer $GLITCH_KEY&quot;</span> \{"\n"}
-                  {"  "}-d <span className="tok-str">&apos;{"{"}&quot;model&quot;:&quot;auto&quot;,&quot;stream&quot;:true{"}"}&apos;</span>
-                  <span className="caret" />
-                </code>
-              </pre>
+
+          <aside className="lp-record" aria-label="Example routing decision">
+            <div className="lp-record-head">
+              <b>route.plan()</b>
+              <span>example decision</span>
             </div>
-          </div>
+            <table>
+              <thead>
+                <tr>
+                  <th scope="col">Candidate</th>
+                  <th scope="col" className="num">Cost / M</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr className="chosen">
+                  <td>
+                    <span className="model">llama-3.3-70b</span>
+                    <span className="prov">workers-ai · score 0.91</span>
+                    <span className="lp-score"><i style={{ width: "91%" }} /></span>
+                  </td>
+                  <td className="num">$0.29</td>
+                </tr>
+                <tr>
+                  <td>
+                    <span className="model">llama-4-scout</span>
+                    <span className="prov">groq · score 0.74</span>
+                    <span className="lp-score"><i style={{ width: "74%" }} /></span>
+                  </td>
+                  <td className="num">$0.11</td>
+                </tr>
+                <tr>
+                  <td>
+                    <span className="model">claude-sonnet</span>
+                    <span className="prov">openrouter · score 0.62</span>
+                    <span className="lp-score"><i style={{ width: "62%" }} /></span>
+                  </td>
+                  <td className="num">$3.00</td>
+                </tr>
+                <tr>
+                  <td>
+                    <span className="model">qwen3-30b</span>
+                    <span className="prov">workers-ai · score 0.41</span>
+                    <span className="lp-score"><i style={{ width: "41%" }} /></span>
+                  </td>
+                  <td className="num">$0.09</td>
+                </tr>
+              </tbody>
+            </table>
+            <div className="lp-record-foot">
+              <span>intent <b>code</b></span>
+              <span>412 ms</span>
+              <span>skipped <b>2</b> · cooldown, quota</span>
+            </div>
+          </aside>
         </section>
 
-        <section className="marquee-wrap" id="providers" aria-label="Supported providers">
-          <div className="marquee">
-            {marquee.map((name, index) => (
-              <span className="marquee-item" key={`${name}-${index}`}>
-                {name}
-              </span>
-            ))}
-          </div>
+        <section className="lp-figures" aria-label="Catalogue">
+          <dl className="lp-figures-inner">
+            <div className="lp-figure">
+              <dt>Providers</dt>
+              <dd>{stats ? stats.providers : "—"}</dd>
+            </div>
+            <div className="lp-figure">
+              <dt>Models</dt>
+              <dd>{stats ? stats.models : "—"}</dd>
+            </div>
+            <div className="lp-figure">
+              <dt>Strategies</dt>
+              <dd>{stats ? stats.strategies : "—"}</dd>
+            </div>
+            <div className="lp-figure">
+              <dt>Administrators</dt>
+              <dd>1</dd>
+            </div>
+          </dl>
         </section>
 
-        <section className="landing-section" id="features">
+        <section className="lp-section" id="routing">
           <Reveal>
-            <h2 className="section-title">Built for the failure cases</h2>
-            <p className="section-sub">
-              A gateway earns its keep the moment a provider says no. Everything here exists to keep
-              the request alive and the answer explainable.
-            </p>
+            <div className="lp-section-head">
+              <span className="lp-index">01</span>
+              <div>
+                <h2 className="lp-h2">Routing that survives the bad day</h2>
+                <p className="lp-sub">
+                  Every request is resolved against the live catalogue: which models exist, which
+                  accounts are healthy, what each one costs and how much quota is left. The winner is
+                  chosen by strategy, and the losers stay ranked in case the winner fails.
+                </p>
+              </div>
+            </div>
           </Reveal>
-          <div className="feature-grid">
-            {FEATURES.map((feature, index) => (
-              <Reveal key={feature.title} delay={index * 70}>
-                <article className="feature-card">
-                  <span className="feature-icon">
-                    <Icon name={feature.icon} size={18} />
-                  </span>
-                  <h3>{feature.title}</h3>
-                  <p>{feature.body}</p>
-                  <span className="feature-sheen" aria-hidden="true" />
-                </article>
-              </Reveal>
-            ))}
+          <div className="lp-split">
+            <Reveal index={1}>
+              <ol className="lp-steps">
+                <li className="lp-step">
+                  <span className="lp-step-n">01</span>
+                  <div>
+                    <h3>Resolve the model</h3>
+                    <p>
+                      An alias like <code>auto</code>, a combo, or an exact model id. Request kind is
+                      checked first, so a chat request can never land on an embedding-only model.
+                    </p>
+                  </div>
+                </li>
+                <li className="lp-step">
+                  <span className="lp-step-n">02</span>
+                  <div>
+                    <h3>Filter the pool</h3>
+                    <p>
+                      Drop disabled models, cooling accounts, exhausted quotas and anything missing the
+                      required capability, context window or modality.
+                    </p>
+                  </div>
+                </li>
+                <li className="lp-step">
+                  <span className="lp-step-n">03</span>
+                  <div>
+                    <h3>Score and pick</h3>
+                    <p>
+                      Health, blended cost, remaining quota and observed latency feed the strategy.
+                      <code>auto</code> also classifies intent from the prompt before scoring.
+                    </p>
+                  </div>
+                </li>
+                <li className="lp-step">
+                  <span className="lp-step-n">04</span>
+                  <div>
+                    <h3>Execute with fallback</h3>
+                    <p>
+                      Transient failures retry down the ranked list with jittered backoff. Deterministic
+                      4xx responses are returned, not retried, so a bad request fails fast.
+                    </p>
+                  </div>
+                </li>
+                <li className="lp-step">
+                  <span className="lp-step-n">05</span>
+                  <div>
+                    <h3>Write the record</h3>
+                    <p>
+                      Model, provider, strategy, tokens, cost and latency land in the ledger and in the
+                      response headers — the same story the dashboard shows.
+                    </p>
+                  </div>
+                </li>
+              </ol>
+            </Reveal>
+            <Reveal index={2}>
+              <p className="lp-eyebrow" style={{ marginBottom: 10 }}>Strategy ledger</p>
+              <div className="lp-ledger">
+                {STRATEGIES.map(([name, note]) => (
+                  <div className={`lp-ledger-row${name === "auto" ? " auto" : ""}`} key={name}>
+                    <i aria-hidden="true" />
+                    {name}
+                    <span>{note}</span>
+                  </div>
+                ))}
+              </div>
+            </Reveal>
           </div>
         </section>
 
-        <section className="landing-section split" id="routing">
-          <Reveal className="split-copy">
-            <h2 className="section-title">Every hop, on the record</h2>
-            <p className="section-sub">
-              The router scores candidates on health, blended cost, remaining quota and latency, then
-              retries down the list with exponential backoff. The ledger keeps the whole story: which
-              account answered, what it cost, and why the first choice was skipped.
-            </p>
-            <ul className="tick-list">
-              <li>Cooldowns expire on their own — a single 429 never strands an account.</li>
-              <li>Streaming is translated between OpenAI, Anthropic and Gemini wire formats.</li>
-              <li>Unset <code>max_tokens</code> gets a sane default instead of a provider 400.</li>
-            </ul>
+        <section className="lp-section" id="protocols">
+          <Reveal>
+            <div className="lp-section-head">
+              <span className="lp-index">02</span>
+              <div>
+                <h2 className="lp-h2">Three wire formats, one catalogue</h2>
+                <p className="lp-sub">
+                  Keep the SDK you already ship. Requests are translated to the upstream provider's
+                  protocol and responses are translated back, SSE frames included.
+                </p>
+              </div>
+            </div>
           </Reveal>
-          <Reveal delay={120} className="split-visual">
-            <div className="flow-diagram">
-              {["client", "router", "account", "model"].map((stage, index) => (
-                <div className="flow-stage" key={stage} style={{ animationDelay: `${index * 160}ms` }}>
-                  <span className="flow-dot" />
-                  <span className="flow-label">{stage}</span>
-                  {index < 3 && <span className="flow-line" />}
-                </div>
+          <Reveal index={1}>
+            <table className="lp-table">
+              <thead>
+                <tr>
+                  <th scope="col">Endpoint</th>
+                  <th scope="col">Speaks</th>
+                  <th scope="col">Transport</th>
+                  <th scope="col">Notes</th>
+                </tr>
+              </thead>
+              <tbody>
+                {PROTOCOLS.map(([path, speaks, transport, notes]) => (
+                  <tr key={path}>
+                    <td>{path}</td>
+                    <td>{speaks}</td>
+                    <td>{transport}</td>
+                    <td>{notes}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </Reveal>
+        </section>
+
+        <section className="lp-section" id="reliability">
+          <Reveal>
+            <div className="lp-section-head">
+              <span className="lp-index">03</span>
+              <div>
+                <h2 className="lp-h2">The parts that keep the bill and the pager quiet</h2>
+                <p className="lp-sub">
+                  Routing is half of a gateway. The other half is what happens to credentials, spend,
+                  personal data and the request log.
+                </p>
+              </div>
+            </div>
+          </Reveal>
+          <div className="lp-split">
+            <Reveal index={1}>
+              <div className="lp-panel">
+                <h3>Quotas and cooldowns</h3>
+                <p>
+                  Per-key RPM, RPD, token and concurrency limits are enforced atomically in a Durable
+                  Object. Provider accounts cool down on 429 and 402 and rejoin the pool when the
+                  window reopens.
+                </p>
+              </div>
+              <div className="lp-panel" style={{ marginTop: 28 }}>
+                <h3>Budget ceiling</h3>
+                <p>
+                  A daily USD cap computed from the ledger. Crossing the alert threshold posts to a
+                  webhook; crossing the cap stops paid routing until midnight.
+                </p>
+              </div>
+            </Reveal>
+            <Reveal index={2}>
+              <div className="lp-panel">
+                <h3>Guardrails</h3>
+                <p>
+                  Email, phone, card (Luhn-checked), SSN, JWT and cloud keys are detected before the
+                  request leaves the edge. Off, redact or block — per deployment, not per prompt.
+                </p>
+              </div>
+              <div className="lp-panel" style={{ marginTop: 28 }}>
+                <h3>Ledger, cache and probes</h3>
+                <p>
+                  Exact-match response cache in KV with a TTL you control, a request ledger for every
+                  call, and five-minute credential probes that keep provider health honest.
+                </p>
+              </div>
+            </Reveal>
+          </div>
+        </section>
+
+        <section className="lp-section" id="start">
+          <Reveal>
+            <div className="lp-section-head">
+              <span className="lp-index">04</span>
+              <div>
+                <h2 className="lp-h2">Two lines to migrate</h2>
+                <p className="lp-sub">
+                  Create a key in the control plane, change the base URL, keep the rest of your code.
+                </p>
+              </div>
+            </div>
+          </Reveal>
+          <Reveal index={1}>
+            <div className="lp-code-grid">
+              <Code label="curl" code={EXAMPLES.curl} />
+              <Code label="python · openai sdk" code={EXAMPLES.python} />
+            </div>
+          </Reveal>
+        </section>
+
+        <section className="lp-section" id="faq">
+          <Reveal>
+            <div className="lp-section-head">
+              <span className="lp-index">05</span>
+              <div>
+                <h2 className="lp-h2">Questions that come up first</h2>
+              </div>
+            </div>
+          </Reveal>
+          <Reveal index={1}>
+            <div className="lp-faq">
+              {FAQ.map((item) => (
+                <details key={item.q}>
+                  <summary>{item.q}</summary>
+                  <p>{item.a}</p>
+                </details>
               ))}
             </div>
-            <div className="metric-strip">
-              <div><strong>p50</strong><span>420 ms</span></div>
-              <div><strong>fallback</strong><span>automatic</span></div>
-              <div><strong>retries</strong><span>jittered</span></div>
-            </div>
           </Reveal>
         </section>
 
-        <section className="landing-section" id="start">
-          <Reveal>
-            <h2 className="section-title">Two lines to migrate</h2>
-            <p className="section-sub">Point the base URL at the gateway and keep your SDK.</p>
-            <div className="start-grid">
-              <div className="start-card">
-                <span className="start-tag">OpenAI SDK</span>
-                <pre><code>{`const client = new OpenAI({
-  baseURL: "https://glitchroute.itzbyteglitch.workers.dev/v1",
-  apiKey: process.env.GLITCH_KEY,
-});`}</code></pre>
+        <section className="lp-section lp-access" id="access">
+          <div className="lp-access-grid">
+            <Reveal>
+              <div className="lp-access-copy">
+                <span className="lp-index">06</span>
+                <h2 className="lp-h2" style={{ marginTop: 14 }}>The control plane</h2>
+                <p>
+                  One administrator, no seats, no invitations. The first visit claims the instance with
+                  a bootstrap token; after that the instance is closed to new signups by design.
+                </p>
+                <p>
+                  Sessions are HTTP-only cookies with CSRF double-submit on every mutation. Provider
+                  credentials are encrypted at rest and never read back.
+                </p>
+                <p className="lp-note" style={{ marginTop: 18 }}>
+                  Need the setup walkthrough? <a href="/docs">Read the docs</a> — deployment, keys,
+                  providers and every error we have hit.
+                </p>
               </div>
-              <div className="start-card">
-                <span className="start-tag">Anthropic SDK</span>
-                <pre><code>{`const client = new Anthropic({
-  baseURL: "https://glitchroute.itzbyteglitch.workers.dev",
-  apiKey: process.env.GLITCH_KEY,
-});`}</code></pre>
-              </div>
-            </div>
-          </Reveal>
-        </section>
-
-        <section className="landing-section signin-section" id="signin">
-          <Reveal>
-            <div className="signin-shell">{children}</div>
-          </Reveal>
+            </Reveal>
+            <Reveal index={1} className="lp-access-form">{children}</Reveal>
+          </div>
         </section>
       </main>
 
-      <SiteFooter />
+      <footer className="lp-footer">
+        <div className="lp-footer-inner">
+          <div className="lp-footer-brand">
+            <a className="lp-brand" href="/">
+              {MARK}
+              <span>
+                <span className="lp-wordmark">GlitchRoute</span>
+                <span className="lp-wordmark-sub">AI gateway</span>
+              </span>
+            </a>
+            <p>
+              A Cloudflare-native gateway and model router. Worker, D1, KV, Durable Objects and
+              Workers AI — no servers to keep alive.
+            </p>
+          </div>
+          <div>
+            <h4>Product</h4>
+            <ul>
+              <li><a href="/docs">Documentation</a></li>
+              <li><a href="/docs#quickstart">Quickstart</a></li>
+              <li><a href="/docs#api">API reference</a></li>
+              <li><a href="/docs#errors">Troubleshooting</a></li>
+              <li><a href="#access">Control plane</a></li>
+            </ul>
+          </div>
+          <div>
+            <h4>Project</h4>
+            <ul>
+              <li><a href="https://github.com/itzbyteglitch/GlitchRoute" target="_blank" rel="noreferrer noopener">GitHub</a></li>
+              <li><a href="https://github.com/itzbyteglitch/GlitchRoute/issues" target="_blank" rel="noreferrer noopener">Issues</a></li>
+              <li><a href="https://github.com/itzbyteglitch/GlitchRoute/blob/main/LICENSE" target="_blank" rel="noreferrer noopener">License</a></li>
+              <li><a href="/health">Health</a></li>
+              <li><a href="/.well-known/agent-card.json">Agent card</a></li>
+            </ul>
+          </div>
+        </div>
+        <div className="lp-footer-base">
+          <span>
+            GlitchRoute © 2026 · made by{" "}
+            <a href="https://github.com/itzbyteglitch" target="_blank" rel="noreferrer noopener">itzbyteglitch</a>
+          </span>
+          <span className="lp-status">edge · production</span>
+        </div>
+      </footer>
     </div>
   );
 }

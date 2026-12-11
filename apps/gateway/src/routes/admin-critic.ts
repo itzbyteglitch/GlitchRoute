@@ -35,6 +35,13 @@ interface Capability {
 
 const STATUS_SCORE: Record<Status, number> = { pass: 1, partial: 0.5, gap: 0 };
 
+function verdictFor(score: number): string {
+  if (score >= 90) return "Nothing structural is missing. The open items below are policy choices, not gaps.";
+  if (score >= 78) return "This router already covers the operational core. Close the gaps below to reach reference grade.";
+  if (score >= 62) return "The routing core works; the items below separate a working gateway from a resilient one.";
+  return "Too much is missing to call this resilient. Work the list from the top.";
+}
+
 function gradeFor(score: number): string {
   if (score >= 90) return "reference-grade";
   if (score >= 78) return "production-grade";
@@ -299,10 +306,7 @@ export async function handleCriticRoutes(
     generatedAt: new Date().toISOString(),
     score,
     grade: gradeFor(score),
-    verdict:
-      score >= 78
-        ? "This router already covers the operational core. Close the gaps below to reach reference grade."
-        : "The routing core works; the items below are what separate a working gateway from a resilient one.",
+    verdict: verdictFor(score),
     pillars,
     capabilities,
     missing,

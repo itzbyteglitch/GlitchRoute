@@ -4,24 +4,55 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
     <meta name="color-scheme" content="light dark" />
-    <meta name="theme-color" content="#fbfbf8" media="(prefers-color-scheme: light)" />
-    <meta name="theme-color" content="#040d10" media="(prefers-color-scheme: dark)" />
+    <meta name="theme-color" content="#f5f2e9" media="(prefers-color-scheme: light)" />
+    <meta name="theme-color" content="#0b0b09" media="(prefers-color-scheme: dark)" />
     <title>GlitchRoute · Control Plane</title>
     <meta name="description" content="GlitchRoute — Cloudflare-native AI gateway with intelligent model routing." />
+    <link rel="icon" href="/brand/favicon-32.png" sizes="32x32" type="image/png" media="(prefers-color-scheme: light)" />
+    <link rel="icon" href="/brand/favicon-32-dark.png" sizes="32x32" type="image/png" media="(prefers-color-scheme: dark)" />
+    <link rel="icon" href="/brand/app-icon-light.svg" type="image/svg+xml" />
+    <link rel="apple-touch-icon" href="/brand/apple-touch-icon.png" />
+    <link rel="manifest" href="/brand/site.webmanifest" />
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="GlitchRoute" />
+    <meta property="og:title" content="GlitchRoute — Cloudflare-native AI gateway" />
+    <meta property="og:description" content="One OpenAI-compatible endpoint in front of every provider, with quota-aware routing, fallback and usage accounting." />
+    <meta property="og:image" content="https://glitchroute.itzbyteglitch.workers.dev/brand/og.png" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content="GlitchRoute — Cloudflare-native AI gateway" />
+    <meta name="twitter:description" content="One OpenAI-compatible endpoint in front of every provider, with quota-aware routing, fallback and usage accounting." />
+    <meta name="twitter:image" content="https://glitchroute.itzbyteglitch.workers.dev/brand/og.png" />
     <script>
-      try {
-        var stored = localStorage.getItem("gr-theme");
-        document.documentElement.dataset.theme =
-          stored === "light" || stored === "dark"
-            ? stored
-            : matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
-      } catch (e) {}
+      (function () {
+        var theme = null;
+        try {
+          var param = new URLSearchParams(location.search).get("ui");
+          if (param) param = param.toLowerCase();
+          if (param === "dark" || param === "light") theme = param;
+        } catch (e) {}
+        if (!theme) {
+          try {
+            var stored = localStorage.getItem("gr-theme");
+            if (stored === "dark" || stored === "light") theme = stored;
+          } catch (e) {}
+        }
+        if (!theme) theme = matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+        document.documentElement.dataset.theme = theme;
+        var metas = document.querySelectorAll('meta[name="theme-color"]');
+        for (var i = 0; i < metas.length; i++) metas[i].remove();
+        var meta = document.createElement("meta");
+        meta.name = "theme-color";
+        meta.content = theme === "dark" ? "#0b0b09" : "#f5f2e9";
+        document.head.appendChild(meta);
+      })();
     </script>
     <style>
-      html { background: #fbfbf8; }
-      html[data-theme="dark"] { background: #040d10; }
-      #boot { position: fixed; inset: 0; display: grid; place-items: center; font: 13px/1.5 ui-sans-serif, system-ui, sans-serif; color: #5b6664; }
-      html[data-theme="dark"] #boot { color: #a7b4b3; }
+      html { background: #f5f2e9; }
+      html[data-theme="dark"] { background: #0b0b09; }
+      #boot { position: fixed; inset: 0; display: grid; place-items: center; font: 13px/1.5 ui-sans-serif, system-ui, sans-serif; color: #5f5949; }
+      html[data-theme="dark"] #boot { color: #a29b86; }
     </style>
   </head>
   <body>

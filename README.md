@@ -1,8 +1,19 @@
 # GlitchRoute
 
-**GlitchRoute** is a Cloudflare-native AI gateway and intelligent model router. Point any
-OpenAI-compatible client at your gateway URL, use an `sk_gr_…` key, and GlitchRoute handles
-provider selection, credentials, quotas, fallbacks, streaming and usage accounting.
+GlitchRoute is an OpenAI-compatible gateway that sits in front of the model providers you already
+pay for. A client changes two things — the base URL and the key — and everything else stays the
+same: model names, streaming, tool calls, embeddings. Behind that URL, GlitchRoute picks the
+provider, holds the credentials, enforces quotas and falls back when an upstream fails.
+
+It runs entirely on Cloudflare: a Worker for the gateway and admin API, D1 for records, KV for
+cache, Durable Objects for atomic rate-limit and quota state, and Workers AI as a keyless provider.
+There is no VPS, container host or Node server to operate.
+
+Live deployment: <https://glitchroute.itzbyteglitch.workers.dev>
+
+One administrator owns the installation and issues client keys. There is no registration, no
+multi-tenancy and no customer account system, because none of that earns its keep for a gateway
+one person operates.
 
 ```
 OpenAI / Anthropic / Gemini clients
@@ -14,41 +25,34 @@ OpenAI / Anthropic / Gemini clients
       D1 (records) · KV (cache) · Durable Objects (atomic state)
 ```
 
-## Features
+## What it does
 
-- **OpenAI-compatible API**: `/v1/chat/completions`, `/v1/models`, `/v1/embeddings`,
-  `/v1/responses`.
-- **Anthropic-compatible API**: `/v1/messages`, `/v1/messages/count_tokens`.
-- **Gemini-compatible API**: `/v1beta/models/{model}:generateContent`,
-  `:streamGenerateContent`, `GET /v1beta/models`.
-- **22 routing strategies** with OmniRoute-derived semantics: `priority`, `fill-first`,
-  `round-robin`, `strict-random`, `random`, `weighted`, `least-used`, `cost-optimized`,
-  `quota-weighted`, `headroom`, `reset-aware`, `reset-window`, `expiry-first`,
-  `context-optimized`, `context-relay`, `cache-optimized`, `lkgp`, `p2c`, `fusion`, `jev`,
-  `pipeline`, `auto`.
-- **Model aliases**: `auto`, `auto/fast`, `auto/cheap`, `auto/coding`, `auto/smart`,
-  `auto/lkgp`, `auto/subscription`, `auto/thrifty`, `auto/offline`, `auto/chaos`.
-- **Combos**: one model name across weighted, ordered upstream candidates.
-- **Providers**: 14 catalog providers plus any custom OpenAI-compatible endpoint, with manual
-  API keys, OAuth (PKCE) accounts, model discovery and connectivity tests.
-- **Guardrails**: per-request scanning for emails, phone numbers, Luhn-checked cards, SSNs,
-  JWTs and cloud keys with `off` / `redact` / `block` modes; matches are reported back in the
-  `x-glitchroute-guardrails` response header.
-- **Budgets and probes**: a daily spend ceiling with an optional alert webhook and a hard stop,
-  plus a five-minute credential probe per provider account that feeds provider health.
-- **Semantic routing**: prompts are embedded with Workers AI (`bge-small`) and matched against
-  intent exemplars, so `auto` can pick a coding, reasoning or cheap model by intent instead of
-  by cost alone (`x-glitchroute-intent`).
-- **Workers AI binding**: in-account inference and embeddings with no credential, streaming
-  included, alongside HTTP providers.
-- **Agent surfaces**: `POST /mcp` (JSON-RPC `initialize`, `tools/list`, `tools/call`),
-  `GET /.well-known/agent-card.json` and an A2A endpoint.
-- **Security**: AES-256-GCM credential encryption, hashed `sk_gr_` keys, PBKDF2 admin
-  passwords, HttpOnly session cookies, CSRF protection, SSRF protection, audit logs and log
-  redaction.
-- **Single administrator**, no public registration.
-- **React control plane** with overview, keys, providers, models, routing, combos, analytics,
-  logs and settings — every control is wired to a real endpoint.
+**Routing.** Every request is resolved against the live catalogue: which models exist, which
+accounts are healthy, what each one costs and how much quota is left. The winning candidate is
+chosen by strategy — 22 of them, ported from OmniRoute with their original semantics — and the
+losers stay ranked so the next failure has somewhere to go. The pipeline is described under
+[Routing](#routing).
+
+**Protocols.** OpenAI, Anthropic and Gemini request shapes are accepted and translated into one
+canonical form, then translated back to whichever protocol the client used. Streaming is
+re-encoded per protocol, so an Anthropic client can receive tokens produced by an OpenAI-shaped
+upstream.
+
+**Providers and credentials.** 52 catalog providers plus any custom OpenAI-compatible endpoint.
+Credentials are AES-256-GCM encrypted in D1 and never returned by an API. OAuth with PKCE is
+implemented for Google Gemini; other providers need an OAuth app before their flow can be used,
+and the dashboard says so rather than pretending otherwise. Workers AI runs through the `AI`
+binding with no credential at all.
+
+**Safety and spend.** Per-key RPM, RPD, token and concurrency limits are enforced atomically in a
+Durable Object. Provider accounts cool down on 429 and 402 and rejoin the pool when the window
+reopens. Guardrails scan prompts for emails, phone numbers, Luhn-checked card numbers, SSNs, JWTs
+and cloud keys, in `off`, `redact` or `block` mode. A daily budget ceiling can alert and stop
+paid routing.
+
+**Administration.** A React control plane covers overview, keys, providers, models, routing,
+combos, analytics, logs, settings and a critic that grades the live configuration against what a
+best-in-class router needs. Every control calls a real endpoint; nothing is simulated.
 
 ## Repository layout
 
@@ -102,7 +106,7 @@ pnpm db:migrate:local
 pnpm dev:worker
 ```
 
-## Cloudflare setup
+## Deploying to Cloudflare
 
 ```bash
 # one-time resource creation (reuse existing resources if they already exist)
@@ -129,15 +133,33 @@ pnpm deploy
 node -e "console.log(require('crypto').randomBytes(32).toString('base64url'))"
 ```
 
+## Appearance
+
+The interface follows the operating system theme and remembers a manual choice. Any URL also
+accepts `?ui=dark` or `?ui=light`, which pins the theme for that visit — useful for screenshots,
+demos and links that should open the way you intended. The parameter wins over the saved
+preference, and the toggle updates it rather than fighting it.
+
+### Brand assets
+
+`apps/dashboard/public/brand/` holds the traced artwork in both palettes: the horizontal lockup
+(`glitchroute-logo-{light,dark}.svg`), the compact lockup, the app icon, plus the raster
+derivatives the browser needs (`favicon-32*.png`, `apple-touch-icon.png`, `icon-192/512.png`,
+`og.png`). Every mark ships twice because the theme is a `data-theme` attribute, not a
+`prefers-color-scheme` query — `BrandMark` mounts both sources and CSS shows the matching one, so a
+pinned `?ui=` theme cannot disagree with the icon.
+
 ## First run
 
-1. Open the deployed URL. The dashboard shows **First-run setup**.
-2. Enter the administrator email, a password (12+ characters) and the `BOOTSTRAP_TOKEN`.
-3. The bootstrap endpoint refuses to run once an administrator exists.
+Open the deployed URL. The dashboard shows first-run setup and asks for the administrator email, a
+password of at least 12 characters, and the `BOOTSTRAP_TOKEN`. The endpoint refuses to run once an
+administrator exists, so the token stops being useful the moment setup succeeds.
 
-Recovery: if the password is lost, delete the `admin` and `admin_sessions` rows with
-`wrangler d1 execute glitchroute --remote --command "DELETE FROM admin_sessions; DELETE FROM admin;"`,
-then run setup again with the bootstrap token.
+If the password is lost, delete the administrator rows and run setup again:
+
+```bash
+wrangler d1 execute glitchroute --remote --command "DELETE FROM admin_sessions; DELETE FROM admin;"
+```
 
 ## Connect an OpenAI-compatible client
 
@@ -161,65 +183,115 @@ curl https://<your-worker>.workers.dev/v1/chat/completions \
   -d '{"model":"auto","messages":[{"role":"user","content":"hello"}]}'
 ```
 
-Anthropic clients send `x-api-key: sk_gr_...` to `/v1/messages`; Gemini clients send
+Anthropic clients send `x-api-key: sk_gr_...` to `/v1/messages`. Gemini clients send
 `x-goog-api-key: sk_gr_...` to `/v1beta/models/{model}:generateContent`.
+
+### Endpoints
+
+| Protocol | Routes |
+| --- | --- |
+| OpenAI | `POST /v1/chat/completions`, `GET /v1/models`, `POST /v1/embeddings`, `POST /v1/responses` |
+| Anthropic | `POST /v1/messages`, `POST /v1/messages/count_tokens` |
+| Gemini | `POST /v1beta/models/{model}:generateContent`, `:streamGenerateContent`, `GET /v1beta/models` |
+| Agents | `POST /mcp` (JSON-RPC), `POST /a2a`, `GET /.well-known/agent-card.json` |
+| Ops | `GET /health`, and `/admin/api/*` behind an administrator session |
+
+Image, audio and moderation routes are not implemented. They return a clear 404 instead of
+silently dropping fields, which is the failure mode that costs you an afternoon.
 
 ## Adding a provider
 
-1. Dashboard → **Providers** → **Add provider** (catalog or custom).
-2. **Add account** with the provider API key, priority and optional quota metadata.
-3. **Test** the account, then **Discover models** (catalog providers that support it).
-4. Create an API key under **API Keys**; new keys can use every enabled model by default.
+1. **Providers → Add provider**, from the catalogue or a custom OpenAI-compatible base URL.
+2. **Add account** with the provider key, priority and any quota metadata.
+3. **Test** the account, then **Discover models** where the provider supports listing.
+4. Create a key under **API Keys**. New keys reach every enabled model by default; restrictions
+   are opt-in.
 
 Credentials are encrypted with AES-256-GCM before they touch D1 and are never returned by any
 endpoint.
 
 ## Routing
 
-The default strategy is stored in `system_settings` and editable in **Routing**. Per-model and
-per-provider overrides live in `routing_policies`. Combos carry their own strategy. The request
-pipeline is:
+The default strategy lives in `system_settings` and is editable under **Routing**. Per-model and
+per-provider overrides live in `routing_policies`; combos carry their own strategy. A request moves
+through seven steps:
 
-1. Authenticate the client key and enforce limits (Durable Objects).
-2. Normalize the request into a canonical shape and infer requirements (vision, tools, embeddings).
-3. Resolve the model name: combo → alias → exact model → `auto`.
-4. Build candidates from enabled providers, models and accounts.
+1. Authenticate the client key and reserve limits in the Durable Object.
+2. Normalize the request and infer requirements — vision, tools, embeddings, context size.
+3. Resolve the name: combo, then alias, then exact model, then `auto`.
+4. Build the candidate pool from enabled providers, models and accounts.
 5. Filter by capability, context window, health, cooldown and exclusions.
-6. Apply the strategy and execute with retry/fallback on transient failures.
-7. Normalize the response back to the client protocol and record usage.
+6. Apply the strategy, execute, and retry or fall back on transient failures only.
+7. Normalize the response for the client protocol and record usage.
+
+Strategies: `auto`, `cache-optimized`, `context-optimized`, `context-relay`, `cost-optimized`,
+`expiry-first`, `fill-first`, `fusion`, `headroom`, `jev`, `least-used`, `lkgp`, `p2c`, `pipeline`,
+`priority`, `quota-weighted`, `random`, `reset-aware`, `reset-window`, `round-robin`,
+`strict-random`, `weighted`.
+
+Aliases: `auto`, `auto/fast`, `auto/cheap`, `auto/coding`, `auto/smart`, `auto/lkgp`,
+`auto/subscription`, `auto/thrifty`, `auto/offline`, `auto/chaos`. Each maps to a strategy plus a
+capability preference, so `auto/cheap` is not the same request as `auto/smart`.
+
+### Combos
+
+A combo publishes one model name over several upstream candidates, with weights, order and its
+own strategy. This is how a provider swap happens without touching client code. The live
+installation ships one:
+
+| Combo | Strategy | Candidates |
+| --- | --- | --- |
+| `fast` | `auto` | Workers AI `llama-3.3-70b-instruct-fp8-fast` (weight 2), OpenRouter `llama-3.3-70b-instruct` (1), Pollinations `openai` (1) |
+
+`POST /admin/api/combos/{id}/test` resolves a combo against the current catalogue without
+executing anything.
 
 ## Resource limits (free tier)
 
-- Workers: 100k requests/day, 10 ms CPU per request (paid plans raise both).
+- Workers: 100k requests/day and 10 ms CPU per request; paid plans raise both.
 - D1: 5M rows read/day, 100k rows written/day, 5 GB storage.
 - KV: 100k reads/day, 1k writes/day, 1 GB storage.
-- Durable Objects: SQLite-backed, free-tier request and storage limits apply.
+- Durable Objects: SQLite-backed; free-tier request and storage limits apply.
+- Workers AI: a daily neuron allowance, which semantic routing spends on every request.
 
-Design choices that respect those limits: no per-chunk streaming writes, daily usage summaries,
-bounded retries (max 4 attempts), a 30 s KV cache for the public model list, and a single cron
-for retention pruning.
+The code respects those limits: no per-chunk writes while streaming, daily usage summaries, at
+most four attempts per request, a 60-second cache on the public model list, and a single cron for
+retention pruning and credential probes.
+
+## What it does not do
+
+- No image, audio or moderation endpoints. They return 404 with an explanation.
+- `/v1/responses` streams are rejected; use `/v1/chat/completions` for streaming.
+- Gemini `:embedContent` is not implemented; use `/v1/embeddings` with an OpenAI-compatible
+  embedding provider.
+- Semantic cache is deliberately absent. A near-miss answer on the hot path is worse than a miss.
+- R2 snapshots are wired but inactive until R2 is enabled on the account.
+- OAuth beyond Google Gemini needs provider credentials you supply.
+- Node-only upstream transports — CLI proxies, MITM interception, the Electron shell — are out of
+  scope for an edge runtime.
 
 ## Security notes
 
-- Administrator and client authentication are completely separate.
-- Provider URLs are validated against loopback, private ranges, link-local/metadata endpoints and
-  internal DNS names before any request is made.
-- Logs redact `sk_gr_` keys, bearer tokens, JWTs and credential-like fields.
-- Sessions are HttpOnly, Secure, SameSite=Strict with 12-hour expiry; mutations require a CSRF
-  token; login attempts are rate limited.
-- Rotate `ENCRYPTION_KEY` only with a planned re-encryption migration: existing ciphertexts are
-  bound to the current key.
+- Administrator sessions and client keys are separate systems with separate tables and secrets.
+- Provider URLs are checked against loopback, private ranges, link-local and metadata endpoints,
+  and internal DNS names before any request leaves the Worker.
+- Logs redact `sk_gr_` keys, bearer tokens, JWTs and credential-shaped fields.
+- Sessions are HttpOnly, Secure and SameSite=Strict with a 12-hour expiry. Mutations need a CSRF
+  token, and login attempts are rate limited.
+- Rotate `ENCRYPTION_KEY` only with a re-encryption migration: existing ciphertexts are bound to
+  the current key.
 
 ## Troubleshooting
 
-| Symptom | Cause / fix |
+| Symptom | Cause and fix |
 | --- | --- |
 | `503 No provider is configured` | Add a provider and an account with a credential |
-| `502 provider_error` | Upstream rejected the request; check the provider key and model id |
+| `502 provider_error` | The upstream rejected the request; check the key and the model id |
 | `403 This API key has been revoked` | Rotate or recreate the key |
 | `403 CSRF validation failed` | Reload the dashboard; the session CSRF token expired |
-| Setup page reports bootstrap disabled | Set the `BOOTSTRAP_TOKEN` Worker secret |
-| Provider account flips to `cooling down` | Upstream rate limit or failure; the cooldown clears automatically |
+| Setup reports bootstrap disabled | Set the `BOOTSTRAP_TOKEN` Worker secret |
+| An account flips to `cooling down` | Upstream rate limit or failure; the cooldown clears itself |
+| Model missing from `/v1/models` | The model or its provider is disabled, or the key is restricted |
 
 ## Documentation
 

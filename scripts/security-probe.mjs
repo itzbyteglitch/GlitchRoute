@@ -57,7 +57,12 @@ async function login() {
   if (response.status !== 200) throw new Error(`login failed with ${response.status}`);
   const cookies = response.headers.getSetCookie?.() ?? [];
   session = cookies.map((cookie) => cookie.split(";")[0]).join("; ");
-  return cookies;
+  const body = await response.json();
+  return { cookies, csrfToken: body.csrfToken ?? "" };
+}
+
+function maskCookieValues(header) {
+  return header.replace(/=[^;\n]+/g, "=…");
 }
 
 const HTML_ROUTES = ["/", "/docs", "/signin", "/control", "/playground"];
@@ -226,12 +231,12 @@ await probe("authenticated surface", async () => {
     return;
   }
 
-  const cookies = await login();
+  const { cookies, csrfToken } = await login();
   const setCookie = cookies.join("\n");
   expect(
     "session cookie is HttpOnly, Secure, SameSite=Strict",
     /HttpOnly/i.test(setCookie) && /Secure/i.test(setCookie) && /SameSite=Strict/i.test(setCookie),
-    setCookie.replace(/=[^;]+/, "=…").slice(0, 120),
+    maskCookieValues(setCookie).slice(0, 160),
   );
 
   const noCsrf = await call("/admin/api/api-keys", {
@@ -248,8 +253,37 @@ await probe("authenticated surface", async () => {
   });
   expect("cross-site mutation is refused", crossSite.status === 403, `status ${crossSite.status}`);
 
-  const status = await (await call("/admin/api/auth/status")).json();
-  const csrf = status.csrfToken ?? "";
+  // The session cookie alone must not authorise a mutation: the CSRF cookie is present in
+  // `session` and the server must ignore it.
+  const cookieOnly = await call("/admin/api/api-keys", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ name: "csrf-cookie-probe" }),
+  });
+  expect(
+    "a CSRF cookie without the header is not enough",
+    cookieOnly.status === 403,
+    `status ${cookieOnly.status}`,
+  );
+
+  if (READ_ONLY) {
+    record("the CSRF header authorises a mutation", false, "GR_READ_ONLY=1", true);
+  } else {
+    const created = await call("/admin/api/api-keys", {
+      method: "POST",
+      headers: { "content-type": "application/json", "x-glitchroute-csrf": csrfToken },
+      body: JSON.stringify({ name: "csrf-probe-ok" }),
+    });
+    expect("the CSRF header authorises a mutation", created.status === 201, `status ${created.status}`);
+    if (created.status === 201) {
+      const key = await created.json();
+      await call(`/admin/api/api-keys/${key.id}/revoke`, {
+        method: "POST",
+        headers: { "x-glitchroute-csrf": csrfToken },
+      });
+    }
+  }
+
   const ssrfTargets = [
     ["metadata endpoint", "http://169.254.169.254/latest/meta-data"],
     ["loopback", "http://127.0.0.1:8791/v1"],
@@ -261,7 +295,7 @@ await probe("authenticated surface", async () => {
   for (const [label, baseUrl] of ssrfTargets) {
     const response = await call("/admin/api/providers", {
       method: "POST",
-      headers: { "content-type": "application/json", "x-csrf-token": csrf },
+      headers: { "content-type": "application/json", "x-glitchroute-csrf": csrfToken },
       body: JSON.stringify({ name: "ssrf-probe", kind: "openai", baseUrl }),
     });
     expect(`${label} is rejected as a provider URL`, response.status === 400, `status ${response.status}`);

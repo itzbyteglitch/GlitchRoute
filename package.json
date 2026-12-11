@@ -2,7 +2,7 @@
   "name": "glitchroute",
   "private": true,
   "version": "1.0.0",
-  "description": "GlitchRoute — Cloudflare-native AI gateway and intelligent model router",
+  "description": "GlitchRoute \u2014 Cloudflare-native AI gateway and intelligent model router",
   "type": "module",
   "packageManager": "pnpm@10.34.9",
   "scripts": {
@@ -17,7 +17,8 @@
     "db:migrate:local": "wrangler d1 migrations apply glitchroute --local",
     "db:migrate:remote": "wrangler d1 migrations apply glitchroute --remote",
     "cf:types": "wrangler types",
-    "deploy": "pnpm build && wrangler deploy"
+    "deploy": "pnpm build && wrangler deploy",
+    "probe": "node scripts/security-probe.mjs"
   },
   "devDependencies": {
     "@cloudflare/workers-types": "^4.20250109.0",

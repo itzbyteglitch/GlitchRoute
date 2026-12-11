@@ -1,7 +1,12 @@
 const CSRF_KEY = "gr_csrf";
 
 export function getCsrf(): string {
-  return sessionStorage.getItem(CSRF_KEY) ?? "";
+  const stored = sessionStorage.getItem(CSRF_KEY);
+  if (stored) return stored;
+  // The token also lives in a JS-readable cookie, so a reload or a reopened tab keeps
+  // working without a round trip. The server still compares it against the session row.
+  const match = document.cookie.match(/(?:^|;\s*)gr_csrf=([^;]+)/);
+  return match?.[1] ? decodeURIComponent(match[1]) : "";
 }
 
 export function setCsrf(token: string | null) {

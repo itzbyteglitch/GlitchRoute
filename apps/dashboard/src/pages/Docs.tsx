@@ -429,8 +429,9 @@ curl ${BASE}/v1/models -H "Authorization: Bearer $GLITCH_KEY"`}
         />
         <Note title="Quota errors">
           Exceeding a limit returns <code>429 rate_limit_exceeded</code> with a
-          <code> retry-after</code> header. Revoked or unknown keys return <code>401</code> with the
-          OpenAI error envelope.
+          <code> retry-after</code> header. An unknown or malformed key returns <code>401</code>;
+          a key that exists but may not be used — revoked, expired, or outside its model
+          allow-list — returns <code>403</code>. Both carry the OpenAI error envelope.
         </Note>
       </>
     ),
@@ -877,8 +878,13 @@ curl ${BASE}/v1/embeddings \\
             </tr>
             <tr>
               <td>401 on <code>/v1/models</code></td>
-              <td>No key, or a revoked key</td>
+              <td>No key, or a key the gateway has never seen</td>
               <td>Send <code>Authorization: Bearer sk_gr_…</code></td>
+            </tr>
+            <tr>
+              <td>403 on any endpoint</td>
+              <td>The key exists but is revoked, expired, or not allowed that model</td>
+              <td>Rotate the key, or add the model to its allow-list</td>
             </tr>
             <tr>
               <td>429 <code>quota_exceeded</code></td>

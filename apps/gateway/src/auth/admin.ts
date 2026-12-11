@@ -159,8 +159,9 @@ export async function requireAdmin(env: Env, request: Request): Promise<AdminCon
   const ctx = await authenticateAdmin(env, request);
   if (!ctx) throw GatewayError.unauthorized("Administrator session required");
   if (request.method !== "GET" && request.method !== "HEAD") {
-    const cookies = parseCookies(request.headers.get("cookie"));
-    const headerToken = request.headers.get(CSRF_HEADER) ?? cookies[CSRF_COOKIE] ?? "";
+    // Double submit: only the header counts. Accepting the cookie as a fallback would let any
+    // cross-site request through, because browsers attach cookies on their own.
+    const headerToken = request.headers.get(CSRF_HEADER) ?? "";
     if (!constantTimeEqual(headerToken, ctx.csrfToken)) {
       throw GatewayError.forbidden("CSRF validation failed");
     }

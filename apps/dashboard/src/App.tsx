@@ -15,6 +15,7 @@ const Logs = lazy(() => import("./pages/Logs"));
 const Settings = lazy(() => import("./pages/Settings"));
 const Landing = lazy(() => import("./pages/Landing"));
 const Docs = lazy(() => import("./pages/Docs"));
+const Playground = lazy(() => import("./pages/Playground"));
 const Critic = lazy(() => import("./pages/Critic"));
 
 export interface AuthStatus {
@@ -63,7 +64,24 @@ const TITLES: Record<PageId, { title: string; hint: string }> = Object.fromEntri
   PAGES.map((item) => [item.id, { title: item.label, hint: item.hint }]),
 ) as Record<PageId, { title: string; hint: string }>;
 
-const isDocsPath = () => window.location.pathname.replace(/\/+$/, "") === "/docs";
+const normalisePath = () => window.location.pathname.replace(/\/+$/, "") || "/";
+const isDocsPath = () => normalisePath() === "/docs";
+const isSigninPath = () => normalisePath() === "/signin";
+const isControlPath = () => normalisePath() === "/control";
+const isPlaygroundPath = () => normalisePath() === "/playground";
+
+// The control plane is reachable only by direct navigation; unauthenticated hits on it are sent to
+// the sign-in page rather than rendering a login form anywhere in the public site.
+function Redirect({ to }: { to: string }) {
+  useEffect(() => {
+    window.location.replace(to);
+  }, [to]);
+  return (
+    <div className="auth-wrap">
+      <div className="row"><Spinner /><span className="muted">Redirecting…</span></div>
+    </div>
+  );
+}
 
 function useTheme() {
   const [pinned] = useState(() => themeFromUrl() !== null);
@@ -135,6 +153,14 @@ export default function App() {
     );
   }
 
+  if (isPlaygroundPath()) {
+    return (
+      <Suspense fallback={<div className="auth-wrap"><Spinner /></div>}>
+        <Playground />
+      </Suspense>
+    );
+  }
+
   if (!status) {
     return (
       <div className="auth-wrap">
@@ -145,14 +171,17 @@ export default function App() {
 
   if (!status.initialized) return <Bootstrap onDone={refreshStatus} />;
   if (!status.authenticated) {
+    if (isSigninPath()) {
+      return <Login onDone={refreshStatus} />;
+    }
+    if (isControlPath()) return <Redirect to="/signin" />;
     return (
       <Suspense fallback={<div className="auth-wrap"><Spinner /></div>}>
-        <Landing>
-          <Login embedded onDone={refreshStatus} />
-        </Landing>
+        <Landing />
       </Suspense>
     );
   }
+  if (isSigninPath()) return <Redirect to="/control" />;
 
   const logout = async () => {
     try {
@@ -333,7 +362,7 @@ function Bootstrap({ onDone }: { onDone: () => Promise<void> }) {
   );
 }
 
-function Login({ onDone, embedded = false }: { onDone: () => Promise<void>; embedded?: boolean }) {
+function Login({ onDone }: { onDone: () => Promise<void> }) {
   const toast = useToast();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -356,7 +385,8 @@ function Login({ onDone, embedded = false }: { onDone: () => Promise<void>; embe
     }
   };
 
-  const card = (
+  return (
+    <div className="auth-wrap">
       <div className="card">
         <div className="auth-logo">
           <BrandMark />
@@ -377,8 +407,10 @@ function Login({ onDone, embedded = false }: { onDone: () => Promise<void>; embe
           {error && <div className="badge bad">{error}</div>}
           <Button variant="primary" disabled={busy} type="submit">{busy ? <Spinner /> : "Sign in"}</Button>
         </form>
+        <p className="muted" style={{ fontSize: 12, marginTop: 16 }}>
+          Lost the password? The docs describe how to reset the administrator with <code>wrangler d1</code>.
+        </p>
       </div>
+    </div>
   );
-  if (embedded) return card;
-  return <div className="auth-wrap">{card}</div>;
 }

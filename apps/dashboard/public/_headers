@@ -1,15 +1,33 @@
 /*
   X-Content-Type-Options: nosniff
   Referrer-Policy: strict-origin-when-cross-origin
+  Content-Security-Policy: default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; script-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'
+  X-Frame-Options: DENY
+  Permissions-Policy: geolocation=(), microphone=(), camera=()
 
+# HTML shells revalidate on every visit: a deploy swaps hashed chunk names, so a cached
+# document is the one thing that must never be reused without asking.
 /
-  Cache-Control: no-store
+  Cache-Control: public, max-age=0, must-revalidate
 
 /index.html
-  Cache-Control: no-store
+  Cache-Control: public, max-age=0, must-revalidate
 
 /docs
-  Cache-Control: no-store
+  Cache-Control: public, max-age=0, must-revalidate
+
+/signin
+  Cache-Control: public, max-age=0, must-revalidate
+
+/control
+  Cache-Control: public, max-age=0, must-revalidate
+
+/playground
+  Cache-Control: public, max-age=0, must-revalidate
+
+# Shell logic: cheap to revalidate, must never outlive a deploy.
+/theme-init.js
+  Cache-Control: public, max-age=0, must-revalidate
 
 /fonts/*
   Cache-Control: public, max-age=604800

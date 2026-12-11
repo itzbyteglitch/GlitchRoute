@@ -126,7 +126,7 @@ export default function Settings({ onStatusChange }: { onStatusChange: () => Pro
         <Card title="Gateway" subtitle="Public base URL is used for OAuth redirects.">
           <form className="stack" onSubmit={save}>
             <Field label="Public base URL" hint="Example: https://glitchroute.example.com">
-              <input className="input" value={baseUrl} onChange={(e) => setBaseUrl(e.target.value)} placeholder="https://your-worker.workers.dev" />
+              <input className="input" value={baseUrl} onChange={(e) => setBaseUrl(e.target.value)} placeholder="https://YOUR_GLITCHROUTE_DOMAIN" />
             </Field>
             <div className="grid cols-2">
               <Field label="Usage retention (days)">

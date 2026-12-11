@@ -182,6 +182,12 @@ export function RepoButton({ compact = false, className = "" }: { compact?: bool
   );
 }
 
+export const INDEPENDENT_PROJECT_DISCLAIMER =
+  "GlitchRoute is an independent, community-developed project. It is not affiliated with, " +
+  "endorsed by, sponsored by, or officially associated with OpenAI, Cloudflare, or any other " +
+  "third-party provider or service mentioned on this website. All product names, logos, and " +
+  "trademarks belong to their respective owners.";
+
 export function SiteFooter() {
   return (
     <footer className="site-footer">
@@ -190,6 +196,7 @@ export function SiteFooter() {
         <a href={OWNER_URL} target="_blank" rel="noreferrer noopener">{OWNER_NAME}</a>
         {" | "}GlitchRoute © 2026
       </p>
+      <p className="site-footer-legal">{INDEPENDENT_PROJECT_DISCLAIMER}</p>
     </footer>
   );
 }

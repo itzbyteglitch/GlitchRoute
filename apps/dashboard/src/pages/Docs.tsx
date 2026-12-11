@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { BrandMark } from "../BrandMark";
+import { INDEPENDENT_PROJECT_DISCLAIMER } from "../ui";
 import "../docs.css";
 
-const BASE = "https://glitchroute.itzbyteglitch.workers.dev";
+const BASE = "https://YOUR_GLITCHROUTE_DOMAIN";
 
 interface Section {
   id: string;
@@ -112,16 +113,17 @@ const SECTIONS: Section[] = [
       <>
         <p>From zero to a routed completion in six steps. This assumes the deployment in <a href="#deploy">Deploy</a> already exists.</p>
         <ol>
-          <li><strong>Claim the instance.</strong> Open <code>/</code>, enter the bootstrap token from the <code>BOOTSTRAP_TOKEN</code> secret, and choose the administrator email and password.</li>
+          <li><strong>Claim the instance.</strong> Open <code>/signin</code>, enter the bootstrap token from the <code>BOOTSTRAP_TOKEN</code> secret, and choose the administrator email and password.</li>
           <li><strong>Add a provider.</strong> Control plane → Providers → pick a catalogue entry (or add a custom OpenAI-compatible base URL).</li>
           <li><strong>Add an account.</strong> Paste the upstream API key. It is encrypted with AES-256-GCM before it touches D1.</li>
           <li><strong>Sync models.</strong> Providers → account → Discover. Models land in the catalogue with pricing and capability flags.</li>
-          <li><strong>Create a client key.</strong> API Keys → New key. Copy the <code>sk_gr_…</code> value — it is shown once.</li>
-          <li><strong>Call it.</strong> Use the base URL below with any OpenAI-compatible SDK.</li>
+          <li><strong>Create a client key.</strong> API Keys → New key. Copy the <code>sk_gr_…</code> value — it is shown once. That value is what <code>YOUR_GLITCHROUTE_API_KEY</code> stands for in every example.</li>
+          <li><strong>Call it.</strong> Replace <code>YOUR_GLITCHROUTE_DOMAIN</code> with your Worker host and call it with any OpenAI-compatible SDK.</li>
         </ol>
         <Code
           label="first request"
-          code={`curl ${BASE}/v1/chat/completions \\
+          code={`export GLITCH_KEY=YOUR_GLITCHROUTE_API_KEY
+curl ${BASE}/v1/chat/completions \\
   -H "Authorization: Bearer $GLITCH_KEY" \\
   -H "Content-Type: application/json" \\
   -d '{"model":"auto","messages":[{"role":"user","content":"hello"}]}'`}
@@ -389,7 +391,8 @@ POST /admin/api/auth/password    { current, next }`}
         </table>
         <Code
           label="calling with a key"
-          code={`curl ${BASE}/v1/models -H "Authorization: Bearer sk_gr_..."`}
+          code={`export GLITCH_KEY=YOUR_GLITCHROUTE_API_KEY
+curl ${BASE}/v1/models -H "Authorization: Bearer $GLITCH_KEY"`}
         />
         <Note title="Quota errors">
           Exceeding a limit returns <code>429 rate_limit_exceeded</code> with a
@@ -666,10 +669,17 @@ UPDATE system_settings SET value = 'redact' WHERE key = 'guardrails.mode';`}
     keywords: "openai anthropic gemini curl sdk streaming sse embeddings mcp a2a",
     body: (
       <>
+        <Note title="Placeholders">
+          Every example uses <code>YOUR_GLITCHROUTE_DOMAIN</code> for the Worker host and
+          <code> YOUR_GLITCHROUTE_API_KEY</code> for a client key. Replace both with your own values
+          before running anything; <code>GLITCH_KEY</code> is only the shell variable that carries the
+          key so it stays out of your shell history.
+        </Note>
         <h3>OpenAI chat completions</h3>
         <Code
           label="curl"
-          code={`curl ${BASE}/v1/chat/completions \\
+          code={`export GLITCH_KEY=YOUR_GLITCHROUTE_API_KEY
+curl ${BASE}/v1/chat/completions \\
   -H "Authorization: Bearer $GLITCH_KEY" \\
   -H "Content-Type: application/json" \\
   -d '{
@@ -681,7 +691,8 @@ UPDATE system_settings SET value = 'redact' WHERE key = 'guardrails.mode';`}
         <h3>Anthropic messages</h3>
         <Code
           label="curl"
-          code={`curl ${BASE}/v1/messages \\
+          code={`export GLITCH_KEY=YOUR_GLITCHROUTE_API_KEY
+curl ${BASE}/v1/messages \\
   -H "x-api-key: $GLITCH_KEY" \\
   -H "anthropic-version: 2023-06-01" \\
   -H "Content-Type: application/json" \\
@@ -694,7 +705,8 @@ UPDATE system_settings SET value = 'redact' WHERE key = 'guardrails.mode';`}
         <h3>Gemini generateContent</h3>
         <Code
           label="curl"
-          code={`curl "${BASE}/v1beta/models/auto:generateContent" \\
+          code={`export GLITCH_KEY=YOUR_GLITCHROUTE_API_KEY
+curl "${BASE}/v1beta/models/auto:generateContent" \\
   -H "x-goog-api-key: $GLITCH_KEY" \\
   -H "Content-Type: application/json" \\
   -d '{"contents":[{"parts":[{"text":"hello"}]}]}'`}
@@ -702,7 +714,8 @@ UPDATE system_settings SET value = 'redact' WHERE key = 'guardrails.mode';`}
         <h3>Embeddings</h3>
         <Code
           label="curl"
-          code={`curl ${BASE}/v1/embeddings \\
+          code={`export GLITCH_KEY=YOUR_GLITCHROUTE_API_KEY
+curl ${BASE}/v1/embeddings \\
   -H "Authorization: Bearer $GLITCH_KEY" \\
   -H "Content-Type: application/json" \\
   -d '{"model":"auto","input":["routing","fallback"]}'`}
@@ -1122,8 +1135,9 @@ export default function Docs() {
           </a>
         </span>
         <span>
-          <a href="/">Home</a> · <a href="/#access">Control plane</a> · <a href="/health">Health</a>
+          <a href="/">Home</a> · <a href="/playground">Playground</a> · <a href="/health">Health</a>
         </span>
+        <p className="docs-legal">{INDEPENDENT_PROJECT_DISCLAIMER}</p>
       </footer>
     </div>
   );

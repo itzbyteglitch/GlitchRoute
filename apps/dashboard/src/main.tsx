@@ -8,7 +8,11 @@ import "./styles.css";
 const CHUNK_RELOAD_KEY = "glitchroute:chunk-reload";
 
 function isChunkError(message: string): boolean {
-  return /dynamically imported module|Importing a module script failed|error loading dynamically imported module/i.test(message);
+  // The asset layer answers a missing hashed chunk with the SPA shell, so Chrome reports a MIME
+  // mismatch rather than a 404. Both shapes mean the same thing: this tab predates a deploy.
+  return /dynamically imported module|Importing a module script failed|error loading dynamically imported module|Failed to load module script|MIME type of "text\/html"/i.test(
+    message,
+  );
 }
 
 // A deploy can replace hashed chunks under an already-open tab; reload once so the fresh manifest wins.

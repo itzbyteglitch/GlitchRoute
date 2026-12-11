@@ -24,30 +24,7 @@
     <meta name="twitter:title" content="GlitchRoute — Cloudflare-native AI gateway" />
     <meta name="twitter:description" content="One OpenAI-compatible endpoint in front of every provider, with quota-aware routing, fallback and usage accounting." />
     <meta name="twitter:image" content="https://glitchroute.itzbyteglitch.workers.dev/brand/og.png" />
-    <script>
-      (function () {
-        var theme = null;
-        try {
-          var param = new URLSearchParams(location.search).get("ui");
-          if (param) param = param.toLowerCase();
-          if (param === "dark" || param === "light") theme = param;
-        } catch (e) {}
-        if (!theme) {
-          try {
-            var stored = localStorage.getItem("gr-theme");
-            if (stored === "dark" || stored === "light") theme = stored;
-          } catch (e) {}
-        }
-        if (!theme) theme = matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
-        document.documentElement.dataset.theme = theme;
-        var metas = document.querySelectorAll('meta[name="theme-color"]');
-        for (var i = 0; i < metas.length; i++) metas[i].remove();
-        var meta = document.createElement("meta");
-        meta.name = "theme-color";
-        meta.content = theme === "dark" ? "#0b0b09" : "#f5f2e9";
-        document.head.appendChild(meta);
-      })();
-    </script>
+    <script src="/theme-init.js"></script>
     <style>
       html { background: #f5f2e9; }
       html[data-theme="dark"] { background: #0b0b09; }

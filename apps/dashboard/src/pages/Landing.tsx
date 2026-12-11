@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { BrandMark } from "../BrandMark";
+import { INDEPENDENT_PROJECT_DISCLAIMER } from "../ui";
 import "../landing.css";
 
 const STRATEGIES = [
@@ -66,7 +67,8 @@ const FAQ = [
 ];
 
 const EXAMPLES = {
-  curl: `export GR=https://glitchroute.itzbyteglitch.workers.dev
+  curl: `export GR=https://YOUR_GLITCHROUTE_DOMAIN
+export GLITCH_KEY=YOUR_GLITCHROUTE_API_KEY
 curl "$GR/v1/chat/completions" \\
   -H "Authorization: Bearer $GLITCH_KEY" \\
   -H "Content-Type: application/json" \\
@@ -81,8 +83,8 @@ curl "$GR/v1/chat/completions" \\
 from openai import OpenAI
 
 client = OpenAI(
-    base_url="https://glitchroute.itzbyteglitch.workers.dev/v1",
-    api_key=os.environ["GLITCH_KEY"],
+    base_url="https://YOUR_GLITCHROUTE_DOMAIN/v1",
+    api_key=os.environ["GLITCH_KEY"],  # YOUR_GLITCHROUTE_API_KEY
 )
 
 stream = client.chat.completions.create(
@@ -162,7 +164,7 @@ interface LiveStats {
 
 const MARK = <BrandMark className="lp-mark" size={26} />;
 
-export default function Landing({ children }: { children: ReactNode }) {
+export default function Landing() {
   const [stats, setStats] = useState<LiveStats | null>(null);
 
   useEffect(() => {
@@ -205,7 +207,6 @@ export default function Landing({ children }: { children: ReactNode }) {
           >
             GitHub
           </a>
-          <a className="lp-btn" href="#access">Sign in</a>
         </div>
       </header>
 
@@ -223,16 +224,17 @@ export default function Landing({ children }: { children: ReactNode }) {
               Fallback is the default state, not an error path.
             </p>
             <div className="lp-cta">
-              <a className="lp-btn lp-btn--primary" href="#access">
-                Open the control plane
+              <a className="lp-btn lp-btn--primary" href="/docs">
+                Read the docs
                 <svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth="1.4" aria-hidden="true">
                   <path d="M2 6h8M6.5 2.5 10 6l-3.5 3.5" />
                 </svg>
               </a>
-              <a className="lp-btn" href="/docs">Read the docs</a>
+              <a className="lp-btn" href="/docs#quickstart">Quickstart</a>
             </div>
             <p className="lp-note">
-              Documentation is public, no signup. One administrator owns the control plane.
+              Documentation is public, no signup. The control plane is a single-administrator
+              installation you reach by direct navigation.
             </p>
           </div>
 
@@ -544,7 +546,14 @@ export default function Landing({ children }: { children: ReactNode }) {
                 </p>
               </div>
             </Reveal>
-            <Reveal index={1} className="lp-access-form">{children}</Reveal>
+            <Reveal index={1}>
+              <ul className="lp-access-facts">
+                <li><b>One administrator</b><span>The first visit claims the instance with a bootstrap token; signups close after that.</span></li>
+                <li><b>Session cookies</b><span>HTTP-only, same-site, with CSRF double-submit on every mutation.</span></li>
+                <li><b>Credentials</b><span>Provider keys are encrypted at rest and never read back through the API.</span></li>
+                <li><b>Access</b><span>The control plane is not linked from the public site; administrators navigate to it directly.</span></li>
+              </ul>
+            </Reveal>
           </div>
         </section>
       </main>
@@ -571,7 +580,7 @@ export default function Landing({ children }: { children: ReactNode }) {
               <li><a href="/docs#quickstart">Quickstart</a></li>
               <li><a href="/docs#api">API reference</a></li>
               <li><a href="/docs#errors">Troubleshooting</a></li>
-              <li><a href="#access">Control plane</a></li>
+              <li><a href="/playground">Playground</a></li>
             </ul>
           </div>
           <div>
@@ -585,6 +594,7 @@ export default function Landing({ children }: { children: ReactNode }) {
             </ul>
           </div>
         </div>
+        <p className="lp-legal">{INDEPENDENT_PROJECT_DISCLAIMER}</p>
         <div className="lp-footer-base">
           <span>
             GlitchRoute © 2026 · made by{" "}

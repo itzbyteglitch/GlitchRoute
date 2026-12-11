@@ -149,9 +149,25 @@ derivatives the browser needs (`favicon-32*.png`, `apple-touch-icon.png`, `icon-
 `prefers-color-scheme` query — `BrandMark` mounts both sources and CSS shows the matching one, so a
 pinned `?ui=` theme cannot disagree with the icon.
 
+## Public site, playground and the control plane
+
+Three kinds of page share the Worker:
+
+| Path | Who it is for | Notes |
+| --- | --- | --- |
+| `/` | anyone | landing page; no sign-in form, no login modal |
+| `/docs` | anyone | public documentation |
+| `/playground` | anyone with a client key | sends a real request through this deployment |
+| `/signin` | the administrator | the only sign-in entry point |
+| `/control` | the administrator | the dashboard; unauthenticated visits redirect to `/signin` |
+
+Nothing on the public pages links to `/signin`, and no page renders a login form outside `/signin`.
+The playground keeps the key in component memory only: it is never written to storage, never logged,
+and the generated cURL always carries `YOUR_GLITCHROUTE_API_KEY` rather than the real value.
+
 ## First run
 
-Open the deployed URL. The dashboard shows first-run setup and asks for the administrator email, a
+Open `/signin`. The dashboard shows first-run setup and asks for the administrator email, a
 password of at least 12 characters, and the `BOOTSTRAP_TOKEN`. The endpoint refuses to run once an
 administrator exists, so the token stops being useful the moment setup succeeds.
 
@@ -163,12 +179,15 @@ wrangler d1 execute glitchroute --remote --command "DELETE FROM admin_sessions; 
 
 ## Connect an OpenAI-compatible client
 
+Replace `YOUR_GLITCHROUTE_DOMAIN` with the hostname of your Worker and
+`YOUR_GLITCHROUTE_API_KEY` with a client key created in the control plane.
+
 ```python
 from openai import OpenAI
 
 client = OpenAI(
-    base_url="https://<your-worker>.workers.dev/v1",
-    api_key="sk_gr_...",
+    base_url="https://YOUR_GLITCHROUTE_DOMAIN/v1",
+    api_key="YOUR_GLITCHROUTE_API_KEY",
 )
 print(client.chat.completions.create(
     model="auto",
@@ -177,14 +196,14 @@ print(client.chat.completions.create(
 ```
 
 ```bash
-curl https://<your-worker>.workers.dev/v1/chat/completions \
-  -H "Authorization: Bearer sk_gr_..." \
+curl https://YOUR_GLITCHROUTE_DOMAIN/v1/chat/completions \
+  -H "Authorization: Bearer YOUR_GLITCHROUTE_API_KEY" \
   -H "content-type: application/json" \
   -d '{"model":"auto","messages":[{"role":"user","content":"hello"}]}'
 ```
 
-Anthropic clients send `x-api-key: sk_gr_...` to `/v1/messages`. Gemini clients send
-`x-goog-api-key: sk_gr_...` to `/v1beta/models/{model}:generateContent`.
+Anthropic clients send `x-api-key: YOUR_GLITCHROUTE_API_KEY` to `/v1/messages`. Gemini clients send
+`x-goog-api-key: YOUR_GLITCHROUTE_API_KEY` to `/v1beta/models/{model}:generateContent`.
 
 ### Endpoints
 
@@ -270,6 +289,26 @@ retention pruning and credential probes.
 - Node-only upstream transports — CLI proxies, MITM interception, the Electron shell — are out of
   scope for an edge runtime.
 
+## Caching and headers
+
+`apps/dashboard/public/_headers` owns everything the asset layer serves, because only API paths
+reach the Worker:
+
+- `/`, `/index.html`, `/docs`, `/signin`, `/control`, `/playground`, `/theme-init.js` —
+  `public, max-age=0, must-revalidate`, so a deploy is picked up on the next navigation while the
+  HTML itself is never served stale from an intermediary.
+- `/assets/*` — one year, `immutable`. The names are content hashes.
+- `/brand/*`, `/fonts/*` — one week.
+- Every static response carries the CSP (`default-src 'self'`, `script-src 'self'`,
+  `frame-ancestors 'none'`), `X-Frame-Options: DENY`, `nosniff` and a referrer policy.
+
+`wrangler.jsonc` lists only `/v1/*`, `/v1beta/*`, `/admin/*`, `/api/*`, `/health`, `/mcp`, `/a2a`
+and `/.well-known/agent-card.json` in `run_worker_first`. A docs read therefore costs zero Worker
+invocations and the landing page costs one (`/api/stats`).
+
+The theme bootstrap is a file (`/theme-init.js`) rather than an inline script so the CSP can stay
+`script-src 'self'` without a hash to maintain.
+
 ## Security notes
 
 - Administrator sessions and client keys are separate systems with separate tables and secrets.
@@ -278,6 +317,9 @@ retention pruning and credential probes.
 - Logs redact `sk_gr_` keys, bearer tokens, JWTs and credential-shaped fields.
 - Sessions are HttpOnly, Secure and SameSite=Strict with a 12-hour expiry. Mutations need a CSRF
   token, and login attempts are rate limited.
+- API responses are `no-store`; the only cacheable endpoint is `/api/stats` (aggregate counts, 60s).
+- The static shell is covered by the same CSP as the API, enforced by `_headers` rather than the
+  Worker, so a page served straight from the edge cannot skip it.
 - Rotate `ENCRYPTION_KEY` only with a re-encryption migration: existing ciphertexts are bound to
   the current key.
 

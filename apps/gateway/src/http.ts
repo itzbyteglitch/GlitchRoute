@@ -43,6 +43,13 @@ export function preflight() {
   return new Response(null, { status: 204, headers: CORS_HEADERS });
 }
 
+/** Admin routes are same-origin only: a permissive CORS grant buys nothing there. */
+export function stripCors(response: Response): Response {
+  const headers = new Headers(response.headers);
+  for (const name of Object.keys(CORS_HEADERS)) headers.delete(name);
+  return new Response(response.body, { status: response.status, statusText: response.statusText, headers });
+}
+
 export async function readJson(request: Request, maxBytes = 8 * 1024 * 1024): Promise<unknown> {
   const contentLength = Number(request.headers.get("content-length") ?? 0);
   if (contentLength > maxBytes) throw GatewayError.badRequest("Request body too large");

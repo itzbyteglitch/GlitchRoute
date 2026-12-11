@@ -1,6 +1,6 @@
 import { GatewayError, toGatewayError, type Protocol } from "@glitchroute/shared";
 import { authenticateClient, extractClientKey } from "./auth/client";
-import { clientIp, errorResponse, json, newRequestId, preflight } from "./http";
+import { clientIp, errorResponse, json, newRequestId, preflight, stripCors } from "./http";
 import { handleAdminRoutes } from "./routes/admin";
 import { handleChatCompletions, handleEmbeddings, handleModels, handleResponses } from "./routes/openai";
 import { handleCountTokens, handleMessages } from "./routes/anthropic";
@@ -46,7 +46,9 @@ export default {
   async fetch(request: Request, env: Env, executionCtx: ExecutionContext): Promise<Response> {
     const url = new URL(request.url);
     const requestId = newRequestId();
-    if (request.method === "OPTIONS") return preflight();
+    if (request.method === "OPTIONS") {
+      return url.pathname.startsWith("/admin/") ? new Response(null, { status: 204 }) : preflight();
+    }
 
     const ctx: RequestContext = {
       env,
@@ -79,7 +81,7 @@ export default {
       }
 
       if (url.pathname === "/admin/api" || url.pathname === "/admin/api/") {
-        return securityHeaders(
+        return stripCors(securityHeaders(
           json({
             service: "glitchroute-admin-api",
             endpoints: [
@@ -95,11 +97,11 @@ export default {
               "/admin/api/settings",
             ],
           }),
-        );
+        ));
       }
 
       if (url.pathname.startsWith("/admin/api/")) {
-        return securityHeaders(await handleAdminRoutes(env, ctx, url.pathname));
+        return stripCors(securityHeaders(await handleAdminRoutes(env, ctx, url.pathname)));
       }
 
       if (url.pathname === "/v1" || url.pathname === "/v1/") {

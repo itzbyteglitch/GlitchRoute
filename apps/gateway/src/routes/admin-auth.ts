@@ -17,6 +17,7 @@ export async function handleAuthRoutes(
       email: admin?.email ?? null,
       bootstrapEnabled: Boolean(env.BOOTSTRAP_TOKEN),
       environment: env.ENVIRONMENT ?? "production",
+      publicMode: env.GLITCHROUTE_PUBLIC_MODE === "1",
     });
   }
 

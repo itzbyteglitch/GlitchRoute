@@ -37,6 +37,10 @@ export interface AccountRow {
   cooldown_until: number | null;
   latency_ms: number | null;
   cache_hit_rate: number | null;
+  model_mode: string | null;
+  model_include: string | null;
+  model_exclude: string | null;
+  models_selected: string | null;
   created_at: string;
   updated_at: string;
 }
@@ -219,6 +223,10 @@ export async function updateAccount(
     latencyMs: number | null;
     cacheHitRate: number | null;
     backoffLevel: number;
+    modelMode: string;
+    modelInclude: string[] | null;
+    modelExclude: string[] | null;
+    modelsSelected: string[] | null;
   }>,
 ) {
   const current = await getAccount(db, id);
@@ -227,7 +235,8 @@ export async function updateAccount(
     .prepare(
       `UPDATE provider_accounts SET label = ?, enabled = ?, priority = ?, weight = ?, credential_id = ?, plan_label = ?,
         quota_total = ?, quota_used = ?, quota_reset_at = ?, healthy = ?, cooldown_until = ?, latency_ms = ?,
-        cache_hit_rate = ?, backoff_level = ?, updated_at = ? WHERE id = ?`,
+        cache_hit_rate = ?, backoff_level = ?, model_mode = ?, model_include = ?, model_exclude = ?,
+        models_selected = ?, updated_at = ? WHERE id = ?`,
     )
     .bind(
       patch.label ?? current.label,
@@ -244,6 +253,10 @@ export async function updateAccount(
       patch.latencyMs === undefined ? current.latency_ms : patch.latencyMs,
       patch.cacheHitRate === undefined ? current.cache_hit_rate : patch.cacheHitRate,
       patch.backoffLevel ?? current.backoff_level,
+      patch.modelMode ?? current.model_mode ?? "all",
+      patch.modelInclude === undefined ? current.model_include : JSON.stringify(patch.modelInclude ?? []),
+      patch.modelExclude === undefined ? current.model_exclude : JSON.stringify(patch.modelExclude ?? []),
+      patch.modelsSelected === undefined ? current.models_selected : JSON.stringify(patch.modelsSelected ?? []),
       now(),
       id,
     )
@@ -410,6 +423,10 @@ export function accountView(row: AccountRow) {
     cooldownUntil: row.cooldown_until,
     latencyMs: row.latency_ms,
     cacheHitRate: row.cache_hit_rate,
+    modelMode: row.model_mode ?? "all",
+    modelInclude: jsonParse<string[]>(row.model_include, []),
+    modelExclude: jsonParse<string[]>(row.model_exclude, []),
+    modelsSelected: jsonParse<string[]>(row.models_selected, []),
     createdAt: row.created_at,
   };
 }

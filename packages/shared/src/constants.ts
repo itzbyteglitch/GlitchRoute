@@ -42,6 +42,12 @@ export function normalizeStrategy(value: unknown): RoutingStrategy {
 
 export const MODEL_ALIASES: Record<string, { strategy: RoutingStrategy; note: string }> = {
   auto: { strategy: "auto", note: "Balanced rules + score routing across all eligible candidates" },
+  free: { strategy: "auto", note: "Only models with confirmed free-tier pricing or eligibility" },
+  coding: { strategy: "auto", note: "Models that advertise tool use and structured output" },
+  fast: { strategy: "p2c", note: "Lowest observed latency among healthy candidates" },
+  cheap: { strategy: "cost-optimized", note: "Lowest blended token cost" },
+  balanced: { strategy: "auto", note: "Quality, latency and cost in balance" },
+  quality: { strategy: "auto", note: "Highest capability score among eligible candidates" },
   "auto/fast": { strategy: "p2c", note: "Lowest observed latency among healthy candidates" },
   "auto/cheap": { strategy: "cost-optimized", note: "Lowest blended token cost" },
   "auto/coding": { strategy: "auto", note: "Prefers high-capability tool/structured-output models" },
@@ -54,6 +60,71 @@ export const MODEL_ALIASES: Record<string, { strategy: RoutingStrategy; note: st
 };
 
 export const CLIENT_KEY_PREFIX = "sk_gr_";
+
+/** The routing profiles the dashboard offers, and what each one filters on. */
+export type RoutingProfileFilter = "none" | "free" | "coding" | "cheap";
+
+export interface RoutingProfile {
+  id: string;
+  label: string;
+  summary: string;
+  strategy: RoutingStrategy;
+  filter: RoutingProfileFilter;
+  requiresConfirmation?: boolean;
+}
+
+export const ROUTING_PROFILES: RoutingProfile[] = [
+  {
+    id: "auto",
+    label: "Auto",
+    summary: "Every eligible model and account, scored on health, latency and cost.",
+    strategy: "auto",
+    filter: "none",
+  },
+  {
+    id: "free",
+    label: "Free",
+    summary: "Only models with confirmed free pricing or free-tier eligibility. Never falls back to paid.",
+    strategy: "auto",
+    filter: "free",
+    requiresConfirmation: true,
+  },
+  {
+    id: "coding",
+    label: "Coding",
+    summary: "Models that advertise tool use and structured output.",
+    strategy: "auto",
+    filter: "coding",
+  },
+  {
+    id: "fast",
+    label: "Fast",
+    summary: "Lowest observed latency among healthy candidates.",
+    strategy: "p2c",
+    filter: "none",
+  },
+  {
+    id: "cheap",
+    label: "Cheap",
+    summary: "Lowest blended token price, with free models first.",
+    strategy: "cost-optimized",
+    filter: "cheap",
+  },
+  {
+    id: "balanced",
+    label: "Balanced",
+    summary: "Quality, latency and cost in balance.",
+    strategy: "auto",
+    filter: "none",
+  },
+  {
+    id: "quality",
+    label: "High quality",
+    summary: "Highest capability score among eligible candidates.",
+    strategy: "auto",
+    filter: "none",
+  },
+];
 
 export const DEFAULT_CAPABILITIES: ModelCapabilities = {
   chat: true,

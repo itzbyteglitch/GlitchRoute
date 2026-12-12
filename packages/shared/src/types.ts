@@ -150,6 +150,8 @@ export interface Candidate {
   cooldownUntil?: number | null;
   latencyMs?: number | null;
   cacheHitRate?: number | null;
+  freeTier?: boolean | null;
+  freeConfidence?: "verified" | "provider" | "manual" | "inferred" | "unknown";
 }
 
 export interface RoutingContext {

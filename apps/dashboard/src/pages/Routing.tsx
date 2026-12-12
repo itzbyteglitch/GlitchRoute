@@ -2,6 +2,14 @@ import { useCallback, useEffect, useState } from "react";
 import { api } from "../api";
 import { Badge, Button, Card, Confirm, Empty, Field, Spinner, useToast } from "../ui";
 
+interface Profile {
+  id: string;
+  label: string;
+  summary: string;
+  strategy: string;
+  requiresConfirmation?: boolean;
+}
+
 interface Policy {
   id: string;
   scope: string;
@@ -58,6 +66,7 @@ const STRATEGY_NOTES: Record<string, string> = {
 export default function Routing() {
   const toast = useToast();
   const [strategies, setStrategies] = useState<string[]>([]);
+  const [profiles, setProfiles] = useState<Profile[]>([]);
   const [defaultStrategy, setDefaultStrategy] = useState("auto");
   const [policies, setPolicies] = useState<Policy[]>([]);
   const [loading, setLoading] = useState(true);
@@ -72,8 +81,9 @@ export default function Routing() {
 
   const load = useCallback(async () => {
     try {
-      const result = await api.get<{ strategies: string[]; defaultStrategy: string; policies: Policy[] }>("/admin/api/routing");
+      const result = await api.get<{ strategies: string[]; profiles: Profile[]; defaultStrategy: string; policies: Policy[] }>("/admin/api/routing");
       setStrategies(result.strategies);
+      setProfiles(result.profiles ?? []);
       setDefaultStrategy(result.defaultStrategy);
       setPolicies(result.policies);
     } catch (error) {
@@ -110,17 +120,21 @@ export default function Routing() {
     }
   };
 
-  const runPreview = async (event: React.FormEvent) => {
-    event.preventDefault();
+  const previewModelName = async (model: string) => {
     setPreviewLoading(true);
     try {
-      const params = new URLSearchParams({ model: previewModel.trim() || "auto", tokens: String(previewTokens) });
+      const params = new URLSearchParams({ model: model.trim() || "auto", tokens: String(previewTokens) });
       setPreview(await api.get<PreviewResult>(`/admin/api/routing/preview?${params.toString()}`));
     } catch (error) {
       toast.push(error instanceof Error ? error.message : "Preview failed", "bad");
     } finally {
       setPreviewLoading(false);
     }
+  };
+
+  const runPreview = async (event: React.FormEvent) => {
+    event.preventDefault();
+    await previewModelName(previewModel);
   };
 
   if (loading) return <div className="row"><Spinner /><span className="muted">Loading routing…</span></div>;
@@ -134,6 +148,32 @@ export default function Routing() {
         </div>
         <Badge tone="info">default: {defaultStrategy}</Badge>
       </div>
+
+      <Card
+        title="Routing profiles"
+        subtitle="Pick a profile name as the model in any request. Each one is a fixed policy, not a claim about speed or price."
+      >
+        <div className="profile-grid">
+          {profiles.map((profile) => (
+            <button
+              key={profile.id}
+              type="button"
+              className="profile-card"
+              onClick={() => {
+                setPreviewModel(profile.id);
+                void previewModelName(profile.id);
+              }}
+            >
+              <div className="row" style={{ gap: 8 }}>
+                <span className="mono profile-name">{profile.id}</span>
+                {profile.requiresConfirmation && <Badge tone="good">free only</Badge>}
+              </div>
+              <p className="faint">{profile.summary}</p>
+              <span className="faint" style={{ fontSize: 11 }}>strategy: {profile.strategy}</span>
+            </button>
+          ))}
+        </div>
+      </Card>
 
       <Card title="Routing preview" subtitle="Resolve a model exactly the way the gateway would, without sending a request.">
         <form className="row wrap" onSubmit={runPreview} style={{ gap: 10 }}>

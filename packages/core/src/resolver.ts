@@ -1,11 +1,14 @@
 import {
   MODEL_ALIASES,
+  ROUTING_PROFILES,
   normalizeStrategy,
   type Candidate,
   type ModelCapabilities,
   type Protocol,
   type RoutingStrategy,
 } from "@glitchroute/shared";
+import { allowsModel, DEFAULT_ACCOUNT_MODEL_POLICY, type AccountModelPolicy } from "./account-models";
+import { isFreeEligible, type FreeConfidence } from "./eligibility";
 
 export interface ProviderRecord {
   id: string;
@@ -27,6 +30,8 @@ export interface ModelRecord {
   inputCostPerMTok: number;
   outputCostPerMTok: number;
   enabled: boolean;
+  freeTier?: boolean | null;
+  freeConfidence?: FreeConfidence;
 }
 
 export interface AccountRecord {
@@ -48,6 +53,7 @@ export interface AccountRecord {
   cooldownUntil: number | null;
   latencyMs: number | null;
   cacheHitRate: number | null;
+  modelPolicy?: AccountModelPolicy;
 }
 
 export interface ComboRecord {
@@ -75,7 +81,7 @@ export interface ResolveInput {
 }
 
 export interface ResolvedRoute {
-  kind: "model" | "combo" | "auto";
+  kind: "model" | "combo" | "auto" | "profile";
   label: string;
   strategy: RoutingStrategy;
   candidates: Candidate[];
@@ -117,6 +123,8 @@ function toCandidate(
     cooldownUntil: account.cooldownUntil,
     latencyMs: account.latencyMs,
     cacheHitRate: account.cacheHitRate,
+    freeTier: model.freeTier ?? null,
+    freeConfidence: model.freeConfidence ?? "unknown",
   };
 }
 
@@ -148,11 +156,35 @@ export function buildCandidates(
   for (const model of models) {
     const provider = providers.get(model.providerId);
     if (!provider) continue;
+    const policyModel = {
+      id: model.id,
+      modelId: model.modelId,
+      freeTier: model.freeTier ?? null,
+      freeConfidence: model.freeConfidence ?? ("unknown" as FreeConfidence),
+    };
     for (const account of accountsFor(input.accounts, provider.id)) {
+      if (!allowsModel(account.modelPolicy ?? DEFAULT_ACCOUNT_MODEL_POLICY, policyModel)) continue;
       out.push(toCandidate(provider, model, account, input.requestedModel));
     }
   }
   return out;
+}
+
+type ProfileFilter = "none" | "free" | "coding" | "cheap";
+
+function applyProfileFilter(candidates: Candidate[], filter: ProfileFilter): Candidate[] {
+  if (filter === "free") {
+    return candidates.filter((c) =>
+      isFreeEligible({
+        freeTier: c.freeTier ?? null,
+        freeConfidence: c.freeConfidence ?? "unknown",
+      }),
+    );
+  }
+  if (filter === "coding") {
+    return candidates.filter((c) => c.capabilities.tools && c.capabilities.structuredOutput);
+  }
+  return candidates;
 }
 
 /**
@@ -187,12 +219,19 @@ export function resolveRoute(input: ResolveInput): ResolvedRoute {
   const alias = resolveAlias(lower);
   if (alias || lower === "auto") {
     const strategy = strategyOverride ?? alias?.strategy ?? input.defaultStrategy;
+    const profile = ROUTING_PROFILES.find((entry) => entry.id === lower);
+    const filter: ProfileFilter = profile ? profile.filter : "none";
+    const candidates = applyProfileFilter(buildCandidates(input, {}), filter);
+    const emptyNote =
+      filter === "free" && candidates.length === 0
+        ? "No model has confirmed free eligibility. Add a free-tier account or set a manual classification."
+        : undefined;
     return {
-      kind: "auto",
+      kind: profile ? "profile" : "auto",
       label: requested,
       strategy,
-      candidates: buildCandidates(input, {}),
-      aliasNote: alias?.note,
+      candidates,
+      aliasNote: emptyNote ?? profile?.summary ?? alias?.note,
     };
   }
 

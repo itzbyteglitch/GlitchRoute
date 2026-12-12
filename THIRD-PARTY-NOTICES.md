@@ -3,6 +3,18 @@
 GlitchRoute is an independent implementation distributed under the MIT license found in the
 repository's `LICENSE` file. That file is authoritative and is not modified by this notice.
 
+## Simple Icons (provider marks)
+
+`apps/dashboard/src/provider-icons.tsx` embeds SVG path data taken from
+[Simple Icons](https://simpleicons.org), which is released under CC0 1.0. The paths are checked into
+this repository as data so the dashboard ships no icon runtime and no network request. Simple Icons
+omits marks it cannot redistribute — OpenAI, Groq, Cohere and Cerebras among them — so those
+providers render a monogram tile instead. Provider names and marks remain trademarks of their owners; their presence
+here identifies an upstream API and implies no endorsement or affiliation.
+
+`simple-icons` stays a dashboard devDependency so the data can be regenerated, and is not part of
+any deployed bundle.
+
 ## OmniRoute (upstream reference)
 
 - Project: OmniRoute

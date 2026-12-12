@@ -162,6 +162,19 @@ Three kinds of page share the Worker:
 | `/control` | the administrator | the dashboard; unauthenticated visits redirect to `/signin` |
 
 Nothing on the public pages links to `/signin`, and no page renders a login form outside `/signin`.
+
+### Public or private installation
+
+`GLITCHROUTE_PUBLIC_MODE` decides which of those pages a build contains:
+
+| Value | What a visitor gets |
+| --- | --- |
+| `1` | the landing page, public docs and playground at `/`; the control plane stays behind `/signin` |
+| unset | the administrator sign-in page at `/`, and `/docs` and `/playground` redirect to it |
+
+It is a build-time presentation switch — the dashboard is compiled with it — so changing it needs
+a rebuild and a redeploy. It never changes what the server authorises: every `/admin/api/*` route
+checks the session cookie and the CSRF header on every request, in both modes.
 The playground keeps the key in component memory only: it is never written to storage, never logged,
 and the generated cURL always carries `YOUR_GLITCHROUTE_API_KEY` rather than the real value.
 
@@ -220,14 +233,49 @@ silently dropping fields, which is the failure mode that costs you an afternoon.
 
 ## Adding a provider
 
-1. **Providers → Add provider**, from the catalogue or a custom OpenAI-compatible base URL.
-2. **Add account** with the provider key, priority and any quota metadata.
-3. **Test** the account, then **Discover models** where the provider supports listing.
-4. Create a key under **API Keys**. New keys reach every enabled model by default; restrictions
-   are opt-in.
+**Providers** is a catalogue, not a dropdown. Every entry in the registry is a card with its mark,
+category, auth kind, and — once connected — how many accounts and models it has and how many of
+those models are free. Search and category filters narrow the grid; **Connected only** hides
+everything you have not set up. Selecting a card opens that provider: its accounts, their model
+access, and every model it has registered.
 
-Credentials are encrypted with AES-256-GCM before they touch D1 and are never returned by any
-endpoint.
+Connecting a provider registers it with its seed models and classifies those models for free-tier
+eligibility in one step. Adding an account attaches a credential to it; a keyless provider such as
+Workers AI or Pollinations needs no credential at all and routes immediately.
+
+### Model access per account
+
+An account is not just a key — it is a routing source with its own policy. Each account carries a
+model access mode:
+
+| Mode | Serves |
+| --- | --- |
+| `all` | every model its provider offers |
+| `free` | only models with confirmed free-tier eligibility |
+| `selected` | only the models ticked in the picker |
+| `filter` | models matching include globs such as `llama-*` or `*coder*` |
+
+An exclude list applies in every mode, so `*-preview` can be banned once and stay banned. Policies
+are evaluated while candidates are built, which means a model an account may not serve never
+reaches a strategy, a score or a fallback list.
+
+### Free means confirmed, not plausible
+
+A model is only marked free when a price or an eligibility source says so. The classifier records
+what it actually knows:
+
+| Confidence | Meaning |
+| --- | --- |
+| `verified` | the provider publishes a zero price for input and output |
+| `provider` | the provider itself is keyless and free (Pollinations, Workers AI) |
+| `manual` | an administrator set it, and that decision survives reclassification |
+| `inferred` | the model id mentions "free", but no pricing confirms it |
+| `unknown` | no pricing or eligibility metadata at all |
+
+Only `verified`, `provider` and `manual` models join the `free` routing profile. A model named
+`…:free` with no published price stays out of the free pool and is labelled **possibly free** in
+the dashboard, because guessing there would quietly move someone's traffic onto a paid endpoint.
+**Models → Reclassify** re-runs the classifier over the whole registry and skips manual overrides.
 
 ## Routing
 
@@ -252,7 +300,26 @@ Aliases: `auto`, `auto/fast`, `auto/cheap`, `auto/coding`, `auto/smart`, `auto/l
 `auto/subscription`, `auto/thrifty`, `auto/offline`, `auto/chaos`. Each maps to a strategy plus a
 capability preference, so `auto/cheap` is not the same request as `auto/smart`.
 
-### Combos
+#### Routing profiles
+
+A profile is a name you can send as `model` instead of a model id. Each one is a fixed, stated
+policy — not a promise about speed or price:
+
+| Profile | Pool it routes over | Strategy |
+| --- | --- | --- |
+| `auto` | every eligible candidate | `auto` |
+| `free` | confirmed free models only; never falls back to paid | `auto` |
+| `coding` | models advertising tool use and structured output | `auto` |
+| `fast` | all eligible candidates, lowest observed latency first | `p2c` |
+| `cheap` | all eligible candidates, lowest blended price first | `cost-optimized` |
+| `balanced` | all eligible candidates | `auto` |
+| `quality` | all eligible candidates, highest capability first | `auto` |
+
+Profiles appear in `GET /v1/models`, so a client can offer them in its model picker, and the
+dashboard's **Routing** page renders each one as a card that fills the preview with a click. An
+empty `free` pool is reported as an empty pool; it is never silently widened.
+
+## Combos
 
 A combo publishes one model name over several upstream candidates, with weights, order and its
 own strategy. This is how a provider swap happens without touching client code. The live

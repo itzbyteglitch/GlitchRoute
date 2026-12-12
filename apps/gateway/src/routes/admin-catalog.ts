@@ -1,6 +1,7 @@
 import {
   CAPABILITY_LABELS,
   GatewayError,
+  ROUTING_PROFILES,
   ROUTING_STRATEGIES,
   asObject,
   normalizeStrategy,
@@ -22,6 +23,7 @@ import {
   listRoutingPolicies,
   recordAudit,
   replaceComboCandidates,
+  setModelFreeTier,
   updateCombo,
   updateModel,
   upsertAlias,
@@ -36,6 +38,7 @@ import { loadRoutingInput } from "@glitchroute/storage";
 import { requireAdmin } from "../auth/admin";
 import type { Env, RequestContext } from "../env";
 import { json, readJson } from "../http";
+import { reclassifyModels } from "../services/eligibility";
 
 function readCapabilities(raw: unknown): Record<string, boolean> | undefined {
   if (raw === undefined) return undefined;
@@ -74,6 +77,12 @@ export async function handleCatalogRoutes(
         outputCostPerMTok: m.output_cost_per_mtok,
         enabled: m.enabled === 1,
         source: m.source,
+        freeTier: m.free_tier == null ? null : m.free_tier === 1,
+        freeConfidence: m.free_confidence ?? "unknown",
+        freeReason: m.free_reason,
+        freeSource: m.free_source,
+        freeCheckedAt: m.free_checked_at,
+        pricingKnown: m.pricing_known === 1,
       })),
     });
   }
@@ -107,8 +116,29 @@ export async function handleCatalogRoutes(
       capabilities: readCapabilities(body.capabilities),
     });
     if (!ok) throw GatewayError.notFound("Model not found");
+    if (body.freeTier !== undefined) {
+      if (body.freeTier !== null && typeof body.freeTier !== "boolean") {
+        throw GatewayError.badRequest('"freeTier" must be true, false or null');
+      }
+      const reason =
+        optionalString(body.freeReason, "freeReason") ??
+        (body.freeTier === null ? "Cleared by an administrator" : "Set by an administrator");
+      await setModelFreeTier(env.DB, modelId, {
+        freeTier: body.freeTier as boolean | null,
+        confidence: "manual",
+        reason,
+        source: "manual",
+      });
+    }
     await recordAudit(env.DB, { actor: admin.email, action: "model.updated", target: modelId });
     return json({ ok: true });
+  }
+
+  if (path === "/admin/api/models/reclassify" && method === "POST") {
+    const admin = await requireAdmin(env, ctx.request);
+    const result = await reclassifyModels(env);
+    await recordAudit(env.DB, { actor: admin.email, action: "models.reclassified", detail: result });
+    return json({ ok: true, ...result });
   }
 
   if (modelId && method === "DELETE") {
@@ -313,6 +343,7 @@ export async function handleCatalogRoutes(
     const settings = await allSettings(env.DB);
     return json({
       strategies: ROUTING_STRATEGIES,
+      profiles: ROUTING_PROFILES,
       defaultStrategy: normalizeStrategy(settings["routing.default_strategy"] ?? "auto"),
       policies: policies.map((p) => ({
         id: p.id,

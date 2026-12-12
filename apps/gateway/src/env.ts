@@ -13,6 +13,8 @@ export interface Env {
   GOOGLE_OAUTH_CLIENT_ID?: string;
   GOOGLE_OAUTH_CLIENT_SECRET?: string;
   PUBLIC_BASE_URL?: string;
+  /** "1" renders the public landing page and hides sign-in calls to action. Presentation only. */
+  GLITCHROUTE_PUBLIC_MODE?: string;
 }
 
 export interface RequestContext {

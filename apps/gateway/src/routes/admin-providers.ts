@@ -22,6 +22,7 @@ import {
   getProvider,
   listAccounts,
   listCredentials,
+  listModels,
   listProviders,
   providerView,
   recordAudit,
@@ -33,6 +34,7 @@ import { requireAdmin } from "../auth/admin";
 import { clearCooldown } from "../coordination";
 import type { Env, RequestContext } from "../env";
 import { json, readJson } from "../http";
+import { reclassifyModels } from "../services/eligibility";
 
 export function pathId(path: string, prefix: string, suffix = ""): string | null {
   const match = new RegExp(`^${prefix}/([^/]+)${suffix}$`).exec(path);
@@ -48,7 +50,32 @@ export async function handleProviderRoutes(
 
   if (path === "/admin/api/providers/catalog" && method === "GET") {
     await requireAdmin(env, ctx.request);
-    return json({ providers: providerCatalogSummary() });
+    const [providers, accounts, models] = await Promise.all([
+      listProviders(env.DB),
+      listAccounts(env.DB),
+      listModels(env.DB),
+    ]);
+    const byCatalog = new Map(providers.map((row) => [row.catalog_id, row]));
+    return json({
+      providers: providerCatalogSummary().map((entry) => {
+        const configured = byCatalog.get(entry.id);
+        const accountsFor = configured
+          ? accounts.filter((a) => a.provider_id === configured.id)
+          : [];
+        const modelsFor = configured ? models.filter((m) => m.provider_id === configured.id) : [];
+        return {
+          ...entry,
+          icon: entry.id,
+          connected: Boolean(configured),
+          providerId: configured?.id ?? null,
+          enabled: configured ? configured.enabled === 1 : false,
+          accountCount: accountsFor.length,
+          healthyAccountCount: accountsFor.filter((a) => a.enabled === 1 && a.healthy === 1).length,
+          modelCount: modelsFor.length,
+          freeModelCount: modelsFor.filter((m) => m.free_tier === 1).length,
+        };
+      }),
+    });
   }
 
   if (path === "/admin/api/providers" && method === "GET") {
@@ -105,6 +132,7 @@ export async function handleProviderRoutes(
         source: "seed",
       });
     }
+    await reclassifyModels(env, providerId);
     await recordAudit(env.DB, {
       actor: admin.email,
       action: "provider.created",
@@ -179,6 +207,10 @@ export async function handleProviderRoutes(
       quotaUsed: optionalNumber(body.quotaUsed, "quotaUsed", 0) ?? null,
       quotaResetAt: optionalString(body.quotaResetAt, "quotaResetAt") ?? null,
       healthy: optionalBoolean(body.healthy, "healthy"),
+      modelMode: readModelMode(body.modelMode),
+      modelInclude: readPatternList(body.modelInclude),
+      modelExclude: readPatternList(body.modelExclude),
+      modelsSelected: readPatternList(body.modelsSelected),
     });
     if (!ok) throw GatewayError.notFound("Account not found");
     if (optionalBoolean(body.healthy, "healthy") === true) {
@@ -197,4 +229,25 @@ export async function handleProviderRoutes(
   }
 
   return null;
+}
+
+const MODEL_MODES = new Set(["all", "free", "selected", "filter"]);
+
+function readModelMode(value: unknown): string | undefined {
+  if (value === undefined) return undefined;
+  if (typeof value !== "string" || !MODEL_MODES.has(value)) {
+    throw GatewayError.badRequest('"modelMode" must be one of all, free, selected, filter');
+  }
+  return value;
+}
+
+/** Glob patterns or model ids, capped so one account cannot store an unbounded list. */
+function readPatternList(value: unknown): string[] | undefined {
+  if (value === undefined) return undefined;
+  if (!Array.isArray(value)) throw GatewayError.badRequest("Expected an array of model patterns");
+  return value
+    .filter((item): item is string => typeof item === "string")
+    .map((item) => item.trim())
+    .filter(Boolean)
+    .slice(0, 500);
 }

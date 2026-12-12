@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { api } from "../api";
 import { Badge, Button, Card, Confirm, Empty, Field, Icon, Modal, Spinner, useToast } from "../ui";
+import { FreeBadge } from "../free-badge";
 
 interface Model {
   id: string;
@@ -13,6 +14,10 @@ interface Model {
   outputCostPerMTok: number;
   enabled: boolean;
   source: string;
+  freeTier: boolean | null;
+  freeConfidence: string;
+  freeReason: string | null;
+  pricingKnown: boolean;
 }
 
 interface Provider { id: string; name: string }
@@ -29,6 +34,7 @@ export default function Models() {
   const [loading, setLoading] = useState(true);
   const [filter, setFilter] = useState("");
   const [capFilter, setCapFilter] = useState("");
+  const [priceFilter, setPriceFilter] = useState("all");
   const [sort, setSort] = useState<{ key: "modelId" | "contextTokens" | "inputCostPerMTok"; dir: 1 | -1 }>({ key: "modelId", dir: 1 });
   const [visibleCount, setVisibleCount] = useState(25);
   const [adding, setAdding] = useState(false);
@@ -67,7 +73,12 @@ export default function Models() {
         m.modelId.toLowerCase().includes(term) ||
         m.displayName.toLowerCase().includes(term) ||
         m.providerId.toLowerCase().includes(term);
-      return matchesTerm && (!capFilter || m.capabilities[capFilter]);
+      const matchesPrice =
+        priceFilter === "all" ||
+        (priceFilter === "free" && m.freeTier === true) ||
+        (priceFilter === "paid" && m.freeTier === false) ||
+        (priceFilter === "unknown" && m.freeTier === null);
+      return matchesTerm && matchesPrice && (!capFilter || m.capabilities[capFilter]);
     });
     return [...rows].sort((a, b) => {
       const left = a[sort.key];
@@ -75,7 +86,7 @@ export default function Models() {
       if (typeof left === "number" && typeof right === "number") return (left - right) * sort.dir;
       return String(left).localeCompare(String(right)) * sort.dir;
     });
-  }, [models, filter, capFilter, sort]);
+  }, [models, filter, capFilter, priceFilter, sort]);
 
   const toggleSort = (key: "modelId" | "contextTokens" | "inputCostPerMTok") =>
     setSort((current) => ({ key, dir: current.key === key && current.dir === 1 ? -1 : 1 }));
@@ -110,6 +121,18 @@ export default function Models() {
         subtitle={`${models.length} models across ${providers.length} provider${providers.length === 1 ? "" : "s"}`}
         actions={
           <div className="row wrap">
+            <select className="select" style={{ width: 150 }} value={priceFilter} onChange={(e) => { setPriceFilter(e.target.value); setVisibleCount(25); }} aria-label="Filter by price class">
+              <option value="all">All prices</option>
+              <option value="free">Free only</option>
+              <option value="paid">Paid only</option>
+              <option value="unknown">Unknown price</option>
+            </select>
+            <Button
+              size="sm"
+              onClick={() => act(() => api.post("/admin/api/models/reclassify"), "Free-tier classification refreshed")}
+            >
+              Reclassify
+            </Button>
             <select className="select" style={{ width: 170 }} value={capFilter} onChange={(e) => { setCapFilter(e.target.value); setVisibleCount(25); }}>
               <option value="">All capabilities</option>
               {CAPS.map((cap) => <option key={cap} value={cap}>{cap}</option>)}
@@ -137,6 +160,7 @@ export default function Models() {
                   <th scope="col">Provider</th>
                   <th scope="col"><button type="button" className="th-sort" onClick={() => toggleSort("contextTokens")}>Context{sortMark("contextTokens")}</button></th>
                   <th scope="col"><button type="button" className="th-sort" onClick={() => toggleSort("inputCostPerMTok")}>Cost / 1M{sortMark("inputCostPerMTok")}</button></th>
+                  <th scope="col">Free</th>
                   <th scope="col">Capabilities</th>
                   <th scope="col" className="right">Actions</th>
                 </tr>
@@ -154,9 +178,28 @@ export default function Models() {
                     <td className="muted" data-label="Provider">{providers.find((p) => p.id === model.providerId)?.name ?? model.providerId}</td>
                     <td className="mono" data-label="Context">{model.contextTokens.toLocaleString()}</td>
                     <td className="mono muted nowrap" data-label="Cost / 1M">
-                      {model.inputCostPerMTok === 0 && model.outputCostPerMTok === 0
-                        ? "free / unknown"
-                        : `$${model.inputCostPerMTok.toFixed(2)} / $${model.outputCostPerMTok.toFixed(2)}`}
+                      {model.pricingKnown
+                        ? `$${model.inputCostPerMTok.toFixed(2)} / $${model.outputCostPerMTok.toFixed(2)}`
+                        : "not published"}
+                    </td>
+                    <td data-label="Free">
+                      <div className="row" style={{ gap: 6 }}>
+                        <FreeBadge model={model} />
+                        <button
+                          type="button"
+                          className="icon-btn"
+                          title={model.freeTier === true ? "Mark as paid" : "Mark as free"}
+                          aria-label={model.freeTier === true ? "Mark as paid" : "Mark as free"}
+                          onClick={() =>
+                            act(
+                              () => api.patch(`/admin/api/models/${model.id}`, { freeTier: model.freeTier === true ? false : true }),
+                              "Free-tier classification overridden",
+                            )
+                          }
+                        >
+                          <Icon name="check" size={14} />
+                        </button>
+                      </div>
                     </td>
                     <td data-label="Capabilities">
                       <div className="row wrap" style={{ gap: 4 }}>

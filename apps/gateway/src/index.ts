@@ -72,6 +72,22 @@ export default {
         );
       }
 
+      if (url.pathname === "/api/config" && request.method === "GET") {
+        const adminCount = await env.DB.prepare("SELECT COUNT(*) AS c FROM admin").first<{ c: number }>();
+        return securityHeaders(
+          json(
+            {
+              publicMode: env.GLITCHROUTE_PUBLIC_MODE === "1",
+              initialized: (adminCount?.c ?? 0) > 0,
+              bootstrapEnabled: Boolean(env.BOOTSTRAP_TOKEN),
+              registration: false,
+            },
+            200,
+            { "cache-control": "no-store" },
+          ),
+        );
+      }
+
       if (url.pathname === "/api/stats" && request.method === "GET") {
         return securityHeaders(json(await publicStats(env), 200, { "cache-control": "public, max-age=60" }));
       }

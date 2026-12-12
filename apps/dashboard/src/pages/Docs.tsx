@@ -440,7 +440,7 @@ curl ${BASE}/v1/models -H "Authorization: Bearer $GLITCH_KEY"`}
     id: "providers",
     title: "Providers and accounts",
     group: "Operate",
-    keywords: "provider catalog account credential oauth gemini workers ai keyless cooldown test",
+    keywords: "provider catalog catalogue account credential oauth gemini workers ai keyless cooldown test model access free",
     body: (
       <>
         <p>
@@ -448,13 +448,28 @@ curl ${BASE}/v1/models -H "Authorization: Bearer $GLITCH_KEY"`}
           provider can hold many accounts and the router treats them as separate candidates, which is
           how multiple keys of the same vendor share load and quota.
         </p>
+        <h3>The catalogue</h3>
+        <p>
+          Providers opens as a catalogue: one card per registry entry, with its mark, category, auth
+          kind, connection state and — once connected — account, model and free-model counts. Search,
+          category chips and a connected-only switch narrow the grid. Selecting a card opens the
+          provider with its accounts and models on one surface.
+        </p>
         <h3>Adding one</h3>
         <ol>
-          <li>Providers → catalogue. The built-in entries carry the right protocol and default base URL.</li>
+          <li>Pick the card and press Connect. Seed models are registered and classified in the same step.</li>
           <li>Add account → paste the key. Credentials are encrypted before insert.</li>
           <li>Discover models, then enable the ones you want in the catalogue.</li>
           <li>Test connection sends a minimal request and records the result.</li>
         </ol>
+        <h3>Model access per account</h3>
+        <p>
+          Each account decides which models it may serve. <code>all</code> takes everything the
+          provider offers; <code>free</code> takes only confirmed free models; <code>selected</code>
+          takes the ids you tick; <code>filter</code> takes include globs such as
+          <code> llama-*</code>. An exclude list applies in every mode. The policy is evaluated while
+          candidates are built, so a forbidden model never reaches a strategy.
+        </p>
         <h3>OAuth</h3>
         <p>
           Gemini can be linked with OAuth instead of a static key. Set
@@ -489,13 +504,30 @@ curl ${BASE}/v1/models -H "Authorization: Bearer $GLITCH_KEY"`}
     id: "models",
     title: "Models, aliases and combos",
     group: "Operate",
-    keywords: "models catalog capability pricing context discovery aliases combos",
+    keywords: "models catalog capability pricing context discovery aliases combos free tier classification reclassify",
     body: (
       <>
         <p>
           Every model row carries capabilities (chat, streaming, tools, structured output, vision,
           audio, embeddings, image generation), a context window, and per-million input/output pricing.
           Pricing is what the budget and cost strategies read, so keep it honest.
+        </p>
+        <h3>Free means confirmed</h3>
+        <table className="d-table">
+          <thead><tr><th>Confidence</th><th>Evidence</th><th>Joins the free pool</th></tr></thead>
+          <tbody>
+            <tr><td><code>verified</code></td><td>Published zero price for input and output</td><td>yes</td></tr>
+            <tr><td><code>provider</code></td><td>The provider itself is keyless and free</td><td>yes</td></tr>
+            <tr><td><code>manual</code></td><td>An administrator decided</td><td>yes</td></tr>
+            <tr><td><code>inferred</code></td><td>The model id mentions free, nothing else confirms it</td><td>no</td></tr>
+            <tr><td><code>unknown</code></td><td>No pricing or eligibility metadata</td><td>no</td></tr>
+          </tbody>
+        </table>
+        <p>
+          A model called <code>something:free</code> with no published price shows as
+          <strong>possibly free</strong> and stays out of free routing, because guessing there would
+          quietly move traffic onto a paid endpoint. Reclassify re-runs the classifier and skips manual
+          overrides; the tick button on a row sets one.
         </p>
         <h3>Request kind</h3>
         <p>
@@ -532,9 +564,19 @@ curl ${BASE}/v1/models -H "Authorization: Bearer $GLITCH_KEY"`}
     id: "routing",
     title: "Routing strategies",
     group: "Operate",
-    keywords: "routing strategy priority weighted round robin p2c cost quota headroom lkgp fusion retry backoff",
+    keywords: "routing strategy profile profiles free coding fast cheap balanced quality priority weighted round robin p2c cost quota headroom lkgp fusion retry backoff",
     body: (
       <>
+        <h3>Profiles</h3>
+        <p>
+          A profile is a name you can send as <code>model</code>. Each pairs a candidate filter with a
+          strategy: <code>free</code> admits only confirmed free models, <code>coding</code> only
+          models advertising tools and structured output, <code>fast</code> uses power-of-two-choices
+          on latency, <code>cheap</code> uses cost-optimized, and <code>auto</code>,
+          <code> balanced</code> and <code>quality</code> route over everything. They appear in
+          <code> GET /v1/models</code>. An empty <code>free</code> pool is reported as empty, never
+          widened to paid.
+        </p>
         <p>
           The strategy decides the order of the candidate list. Everything before it is filtering:
           disabled models, cooling accounts, exhausted quota, missing capability, context too small.

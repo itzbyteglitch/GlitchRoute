@@ -3,6 +3,7 @@ import { ApiError, api, setCsrf } from "./api";
 import { Badge, Button, ErrorBoundary, Field, Icon, RepoButton, SiteFooter, Skeleton, Spinner, useToast } from "./ui";
 import { applyTheme, initialTheme, persistTheme, pinThemeInUrl, themeFromUrl, type Theme } from "./theme";
 import { BrandMark } from "./BrandMark";
+import { PUBLIC_MODE } from "./config";
 
 const Overview = lazy(() => import("./pages/Overview"));
 const ApiKeys = lazy(() => import("./pages/ApiKeys"));
@@ -155,7 +156,10 @@ export default function App() {
     return () => window.removeEventListener("hashchange", onHashChange);
   }, []);
 
+  // A private installation has no marketing site: its documentation and playground live behind
+  // the sign-in page, so an unauthenticated visitor is sent straight to it.
   if (isDocsPath()) {
+    if (!PUBLIC_MODE) return <Redirect to="/signin" />;
     return (
       <Suspense fallback={<div className="auth-wrap"><Spinner /></div>}>
         <Docs />
@@ -164,6 +168,7 @@ export default function App() {
   }
 
   if (isPlaygroundPath()) {
+    if (!PUBLIC_MODE && !status?.authenticated) return <Redirect to="/signin" />;
     return (
       <Suspense fallback={<div className="auth-wrap"><Spinner /></div>}>
         <Playground />
@@ -185,6 +190,7 @@ export default function App() {
       return <Login onDone={refreshStatus} />;
     }
     if (isControlPath()) return <Redirect to="/signin" />;
+    if (!PUBLIC_MODE) return <Login onDone={refreshStatus} />;
     return (
       <Suspense fallback={<div className="auth-wrap"><Spinner /></div>}>
         <Landing />

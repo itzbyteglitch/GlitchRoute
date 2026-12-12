@@ -1,4 +1,5 @@
-import type { ComboRecord, ModelRecord, ProviderRecord } from "@glitchroute/core";
+import type { ComboRecord, FreeConfidence, ModelRecord, ProviderRecord } from "@glitchroute/core";
+import { normalizeModelMode } from "@glitchroute/core";
 import { normalizeStrategy, type ModelCapabilities as Caps } from "@glitchroute/shared";
 import { all, bool, first, jsonParse, now, num, uuid } from "./db";
 
@@ -15,6 +16,12 @@ export interface ModelRow {
   source: string;
   created_at: string;
   updated_at: string;
+  free_tier: number | null;
+  free_confidence: string | null;
+  free_reason: string | null;
+  free_source: string | null;
+  free_checked_at: string | null;
+  pricing_known: number | null;
 }
 
 const EMPTY_CAPS: Caps = {
@@ -58,6 +65,11 @@ export async function upsertModel(
     outputCostPerMTok?: number;
     enabled?: boolean;
     source?: string;
+    freeTier?: boolean | null;
+    freeConfidence?: string;
+    freeReason?: string | null;
+    freeSource?: string | null;
+    pricingKnown?: boolean;
   },
 ) {
   const existing = await first<ModelRow>(
@@ -199,6 +211,35 @@ export async function bulkUpsertModels(
     await db.batch(statements.slice(index, index + 40));
   }
   return { added };
+}
+
+export async function setModelFreeTier(
+  db: D1Database,
+  id: string,
+  input: {
+    freeTier: boolean | null;
+    confidence: FreeConfidence;
+    reason: string;
+    source: string;
+    pricingKnown?: boolean;
+  },
+) {
+  await db
+    .prepare(
+      `UPDATE models SET free_tier = ?, free_confidence = ?, free_reason = ?, free_source = ?,
+        free_checked_at = ?, pricing_known = COALESCE(?, pricing_known), updated_at = ? WHERE id = ?`,
+    )
+    .bind(
+      input.freeTier === null ? null : input.freeTier ? 1 : 0,
+      input.confidence,
+      input.reason,
+      input.source,
+      now(),
+      input.pricingKnown === undefined ? null : input.pricingKnown ? 1 : 0,
+      now(),
+      id,
+    )
+    .run();
 }
 
 export async function updateModel(
@@ -464,6 +505,8 @@ export async function loadRoutingInput(db: D1Database) {
     inputCostPerMTok: num(m.input_cost_per_mtok),
     outputCostPerMTok: num(m.output_cost_per_mtok),
     enabled: bool(m.enabled),
+    freeTier: m.free_tier == null ? null : bool(m.free_tier),
+    freeConfidence: (m.free_confidence ?? "unknown") as FreeConfidence,
   }));
   const accountRecords = accounts.map((a) => ({
     id: String(a.id),
@@ -484,6 +527,12 @@ export async function loadRoutingInput(db: D1Database) {
     cooldownUntil: a.cooldown_until == null ? null : num(a.cooldown_until),
     latencyMs: a.latency_ms == null ? null : num(a.latency_ms),
     cacheHitRate: a.cache_hit_rate == null ? null : num(a.cache_hit_rate),
+    modelPolicy: {
+      mode: normalizeModelMode(a.model_mode),
+      include: jsonParse<string[]>(a.model_include as string | null, []),
+      exclude: jsonParse<string[]>(a.model_exclude as string | null, []),
+      selected: jsonParse<string[]>(a.models_selected as string | null, []),
+    },
   }));
   return { providers: providerRecords, models: modelRecords, accounts: accountRecords, combos };
 }

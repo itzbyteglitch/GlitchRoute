@@ -1,4 +1,4 @@
-import { GatewayError, asObject } from "@glitchroute/shared";
+import { GatewayError, ROUTING_PROFILES, asObject } from "@glitchroute/shared";
 import { parseOpenAiChat, toOpenAiModels } from "@glitchroute/protocols";
 import { listAliases, listCombos, listModels, loadRoutingInput, bool } from "@glitchroute/storage";
 import { assertModelAllowed, type ClientIdentity } from "../auth/client";
@@ -35,6 +35,10 @@ export async function handleModels(env: Env): Promise<Response> {
   ]);
   const created = Math.floor(Date.now() / 1000);
   const entries = new Map<string, { id: string; created: number; ownedBy: string }>();
+  // Routing profiles are always advertised so a client can switch policy without a dashboard trip.
+  for (const profile of ROUTING_PROFILES) {
+    entries.set(profile.id, { id: profile.id, created, ownedBy: "glitchroute-profile" });
+  }
   for (const alias of aliases) {
     entries.set(alias.alias, { id: alias.alias, created, ownedBy: "glitchroute-alias" });
   }

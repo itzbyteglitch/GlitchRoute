@@ -4,7 +4,6 @@ import { handleProviderRoutes } from "./admin-providers";
 import { handleCredentialRoutes } from "./admin-credentials";
 import { handleKeyRoutes } from "./admin-keys";
 import { handleCatalogRoutes } from "./admin-catalog";
-import { handleCriticRoutes } from "./admin-critic";
 import { handleDataRoutes } from "./admin-data";
 import { handlePlaygroundRoutes } from "./playground";
 import { handleWorkflowRoutes } from "./workflows";
@@ -18,7 +17,6 @@ export async function handleAdminRoutes(env: Env, ctx: RequestContext, path: str
     () => handleProviderRoutes(env, ctx, path),
     () => handleCredentialRoutes(env, ctx, path),
     () => handleCatalogRoutes(env, ctx, path),
-    () => handleCriticRoutes(env, ctx, path),
     () => handleDataRoutes(env, ctx, path),
     () => handlePlaygroundRoutes(env, ctx, path),
     () => handleWorkflowRoutes(env, ctx, path),

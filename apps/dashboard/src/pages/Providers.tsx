@@ -291,11 +291,9 @@ export default function Providers() {
       ) : (
         <div className="provider-grid">
           {filtered.map((entry) => (
-            <button
+            <article
               key={entry.id}
-              type="button"
               className={`provider-card ${entry.connected ? "provider-card-connected" : ""}`}
-              onClick={() => setSelected(entry.id)}
             >
               <div className="provider-card-head">
                 <ProviderMark id={entry.id} name={entry.name} size={38} />
@@ -332,7 +330,15 @@ export default function Providers() {
                   )}
                 </div>
               )}
-            </button>
+              <button
+                type="button"
+                className="provider-card-open"
+                onClick={() => setSelected(entry.id)}
+                aria-label={`Open ${entry.name}`}
+              >
+                {entry.connected ? "Manage" : "Configure"} <Icon name="arrow" size={13} />
+              </button>
+            </article>
           ))}
         </div>
       )}
@@ -507,47 +513,100 @@ function ProviderDetail({
             )}
           </Card>
 
-          <Card title="Models" subtitle={`${models.length} registered for this provider.`}>
-            {models.length === 0 ? (
-              <Empty title="No models yet">Run model discovery, or add models manually from the Models page.</Empty>
-            ) : (
-              <div className="table-wrap">
-                <table>
-                  <thead>
-                    <tr><th scope="col">Model</th><th scope="col">Pricing</th><th scope="col">Free</th><th scope="col">Enabled</th></tr>
-                  </thead>
-                  <tbody>
-                    {models.map((model) => (
-                      <tr key={model.id}>
-                        <td data-label="Model">
-                          <div className="mono">{model.modelId}</div>
-                          <div className="faint" style={{ fontSize: 11 }}>{model.displayName}</div>
-                        </td>
-                        <td className="mono muted" data-label="Pricing">
-                          {model.inputCostPerMTok || model.outputCostPerMTok
-                            ? `$${model.inputCostPerMTok} / $${model.outputCostPerMTok}`
-                            : "—"}
-                        </td>
-                        <td data-label="Free"><FreeBadge model={model} /></td>
-                        <td data-label="Enabled">
-                          <Button
-                            size="sm"
-                            variant="ghost"
-                            onClick={() => act(`model:${model.id}`, () => api.patch(`/admin/api/models/${model.id}`, { enabled: !model.enabled }), "Model updated")}
-                          >
-                            {model.enabled ? "Disable" : "Enable"}
-                          </Button>
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            )}
-          </Card>
+          <ProviderModels models={models} act={act} />
         </>
       )}
     </div>
+  );
+}
+
+function ProviderModels({
+  models,
+  act,
+}: {
+  models: Model[];
+  act: (key: string, fn: () => Promise<unknown>, message: string) => Promise<void>;
+}) {
+  const [query, setQuery] = useState("");
+  const [visible, setVisible] = useState(40);
+  const filtered = useMemo(() => {
+    const needle = query.trim().toLowerCase();
+    if (!needle) return models;
+    return models.filter(
+      (model) => model.modelId.toLowerCase().includes(needle) || (model.displayName ?? "").toLowerCase().includes(needle),
+    );
+  }, [models, query]);
+  const shown = filtered.slice(0, visible);
+
+  return (
+    <Card
+      title="Models"
+      subtitle={`${models.length} registered for this provider${query ? ` · ${filtered.length} match` : ""}.`}
+      actions={
+        <input
+          className="input"
+          style={{ width: 240 }}
+          placeholder="Filter this catalogue"
+          aria-label="Filter provider models"
+          value={query}
+          onChange={(event) => {
+            setQuery(event.target.value);
+            setVisible(40);
+          }}
+        />
+      }
+    >
+      {models.length === 0 ? (
+        <Empty title="No models yet">Run model discovery, or add models manually from the Models page.</Empty>
+      ) : filtered.length === 0 ? (
+        <Empty title="No model matches" compact>Clear the filter to see the full catalogue.</Empty>
+      ) : (
+        <>
+          <div className="table-wrap">
+            <table>
+              <thead>
+                <tr><th scope="col">Model</th><th scope="col">Pricing</th><th scope="col">Free</th><th scope="col" className="right">Enabled</th></tr>
+              </thead>
+              <tbody>
+                {shown.map((model) => (
+                  <tr key={model.id}>
+                    <td data-label="Model">
+                      <div className="mono">{model.modelId}</div>
+                      {model.displayName && model.displayName !== model.modelId && (
+                        <div className="faint" style={{ fontSize: 11 }}>{model.displayName}</div>
+                      )}
+                    </td>
+                    <td className="mono muted nowrap" data-label="Pricing">
+                      {model.inputCostPerMTok || model.outputCostPerMTok
+                        ? `$${model.inputCostPerMTok} / $${model.outputCostPerMTok}`
+                        : "—"}
+                    </td>
+                    <td data-label="Free"><FreeBadge model={model} /></td>
+                    <td className="right" data-label="Enabled">
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        onClick={() => act(`model:${model.id}`, () => api.patch(`/admin/api/models/${model.id}`, { enabled: !model.enabled }), "Model updated")}
+                      >
+                        {model.enabled ? "Disable" : "Enable"}
+                      </Button>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          <div className="row between" style={{ paddingTop: 10 }}>
+            <span className="faint" style={{ fontSize: 12 }}>
+              Showing {shown.length} of {filtered.length}
+            </span>
+            {filtered.length > shown.length && (
+              <Button size="sm" onClick={() => setVisible((count) => count + 60)}>Show 60 more</Button>
+            )}
+          </div>
+        </>
+      )}
+    </Card>
   );
 }
 

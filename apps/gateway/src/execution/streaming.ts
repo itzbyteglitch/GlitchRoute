@@ -59,6 +59,7 @@ export function streamingResponse(input: StreamingInput): Response {
         providerId: candidate.providerId,
         accountId: candidate.accountId,
         model: requestedModel,
+        resolvedModel: candidate.upstreamModel,
         status: 200,
         latencyMs: latency,
         promptTokens: usage.promptTokens,

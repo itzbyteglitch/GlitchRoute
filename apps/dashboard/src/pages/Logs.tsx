@@ -155,14 +155,14 @@ export default function Logs() {
           <Button variant={tab === "audit" ? "primary" : "ghost"} onClick={() => setTab("audit")}>Audit trail</Button>
           {tab === "requests" && (
             <>
-              <select className="select" style={{ width: 170 }} value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)}>
+              <select className="select" style={{ width: 170 }} value={statusFilter} aria-label="Filter by status" onChange={(e) => setStatusFilter(e.target.value)}>
                 {STATUS_OPTIONS.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
               </select>
-              <select className="select" style={{ width: 170 }} value={providerFilter} onChange={(e) => setProviderFilter(e.target.value)}>
+              <select className="select" style={{ width: 170 }} value={providerFilter} aria-label="Filter by provider" onChange={(e) => setProviderFilter(e.target.value)}>
                 <option value="">All providers</option>
                 {providers.map((provider) => <option key={provider.id} value={provider.id}>{provider.name}</option>)}
               </select>
-              <select className="select" style={{ width: 170 }} value={keyFilter} onChange={(e) => setKeyFilter(e.target.value)}>
+              <select className="select" style={{ width: 170 }} value={keyFilter} aria-label="Filter by API key" onChange={(e) => setKeyFilter(e.target.value)}>
                 <option value="">All keys</option>
                 {keys.map((key) => <option key={key.id} value={key.id}>{key.name}</option>)}
               </select>
@@ -170,6 +170,7 @@ export default function Logs() {
                 className="input"
                 style={{ width: 200 }}
                 placeholder="Request id or model"
+                aria-label="Search request id or model"
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
               />
@@ -207,12 +208,11 @@ export default function Logs() {
                     <th scope="col">Status</th>
                     <th scope="col" className="right">Latency</th>
                     <th scope="col" className="right">Attempts</th>
-                    <th scope="col" />
                   </tr>
                 </thead>
                 <tbody>
                   {logs.map((log) => (
-                    <tr key={log.id} className="clickable" onClick={() => setSelected(log)}>
+                    <tr key={log.id} className="clickable" onClick={() => setSelected(log)} title="Open request trace">
                       <td className="muted nowrap" data-label="Time">{formatDate(log.ts)}</td>
                       <td data-label="Request"><IdChip value={log.request_id} label="request id" short={12} /></td>
                       <td className="mono nowrap" data-label="Model">{log.model ?? "—"}</td>
@@ -228,9 +228,8 @@ export default function Logs() {
                           {log.error_category && <span className="faint" style={{ fontSize: 11 }}>{log.error_category}</span>}
                         </div>
                       </td>
-                      <td className="mono right" data-label="Latency">{log.latency_ms} ms</td>
+                      <td className="mono right nowrap" data-label="Latency">{log.latency_ms} ms</td>
                       <td className="mono muted right" data-label="Attempts">{log.attempts}</td>
-                      <td className="right"><Button size="sm" variant="ghost">Trace</Button></td>
                     </tr>
                   ))}
                 </tbody>
@@ -275,9 +274,13 @@ export default function Logs() {
               <dt>Requested model</dt><dd className="mono">{selected.model ?? "—"}</dd>
               <dt>Resolved model</dt><dd className="mono">{selected.resolved_model ?? "—"}</dd>
               <dt>Provider</dt>
-              <dd>{selected.provider_id ? providerName.get(selected.provider_id) ?? selected.provider_id : "—"}</dd>
-              <dt>Provider id</dt><dd className="mono faint">{selected.provider_id ?? "—"}</dd>
-              <dt>Account</dt><dd className="mono">{selected.account_id ? selected.account_id.slice(0, 8) : "—"}</dd>
+              <dd title={selected.provider_id ?? undefined}>
+                {selected.provider_id ? providerName.get(selected.provider_id) ?? selected.provider_id.slice(0, 8) : "—"}
+              </dd>
+              <dt>Account</dt>
+              <dd className="mono" title={selected.account_id ?? undefined}>
+                {selected.account_id ? selected.account_id.slice(0, 8) : "—"}
+              </dd>
               <dt>Client key</dt><dd>{selected.key_id ? keyName.get(selected.key_id) ?? selected.key_id : "—"}</dd>
               <dt>Protocol</dt><dd>{selected.protocol}{selected.stream ? " · streaming" : ""}</dd>
               <dt>Latency</dt><dd className="mono">{selected.latency_ms} ms</dd>

@@ -67,6 +67,12 @@ export function formatNumber(value: number | null | undefined): string {
   return String(Math.round(value));
 }
 
+/** Exact digits with thousands separators, for values a reader will compare (latency, counts). */
+export function formatExact(value: number | null | undefined): string {
+  if (value == null || !Number.isFinite(value)) return "—";
+  return Math.round(value).toLocaleString("en-US");
+}
+
 export function formatDate(value: string | null | undefined): string {
   if (!value) return "—";
   const date = new Date(value);

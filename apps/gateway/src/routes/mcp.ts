@@ -13,7 +13,7 @@ import { planRoute, runCompletion } from "../execution/executor";
 
 export const MCP_PROTOCOL_VERSION = "2025-06-18";
 
-/** Advertised by the critic, so the report cannot claim a capability the router does not ship. */
+/** Keep this list aligned with what the router actually ships; nothing should advertise a capability it lacks. */
 export const BRIDGE_FEATURES = { mcp: true, a2a: true } as const;
 
 const TOOLS = [

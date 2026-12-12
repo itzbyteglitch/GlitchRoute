@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { api } from "../api";
-import { Badge, Button, Card, Field, Modal, Spinner, useToast } from "../ui";
+import { Badge, Button, Card, Field, Modal, PageHeader, Spinner, useToast } from "../ui";
 
 interface SettingsData {
   settings: {
@@ -130,12 +130,18 @@ export default function Settings({ onStatusChange }: { onStatusChange: () => Pro
 
   return (
     <div className="stack">
-      <div className="page-head">
-        <div>
-          <h1>Settings</h1>
-          <p>Retention, gateway URLs, credentials and backups. All configuration lives in D1.</p>
-        </div>
-      </div>
+      <PageHeader
+        title="Settings"
+        description="Retention, gateway URLs, guardrails and backups. Every value lives in D1 and takes effect on the next request."
+        actions={
+          <div className="row">
+            <span className="faint" style={{ fontSize: 12 }}>{dirty ? "Unsaved changes" : "All changes saved"}</span>
+            <Button variant="primary" onClick={() => void save()} disabled={busy || !dirty}>
+              {busy ? <Spinner /> : "Save changes"}
+            </Button>
+          </div>
+        }
+      />
 
       <div className="grid cols-2">
         <Card title="Gateway" subtitle="Public base URL is used for OAuth redirects.">
@@ -152,27 +158,26 @@ export default function Settings({ onStatusChange }: { onStatusChange: () => Pro
               </Field>
             </div>
             <div className="divider" />
-            <label className="row between" style={{ gap: 12 }}>
-              <span>
-                <strong style={{ fontSize: 13 }}>Response cache</strong>
-                <p className="muted" style={{ margin: "2px 0 0", fontSize: 12 }}>
-                  Serve byte-identical non-streaming prompts from KV instead of paying upstream twice.
-                </p>
-              </span>
-              <input
-                type="checkbox"
-                checked={cacheEnabled}
-                onChange={(e) => setCacheEnabled(e.target.checked)}
-                aria-label="Enable response cache"
-              />
-            </label>
-            <div className="row" style={{ gap: 10, alignItems: "flex-end" }}>
-              <Field label="Cache TTL (seconds)" hint="30 – 86400">
-                <input className="input" type="number" min={30} max={86400} value={cacheTtl} onChange={(e) => setCacheTtl(e.target.value)} />
-              </Field>
+            <div className="row between" style={{ gap: 12 }}>
+              <label className="row" style={{ gap: 10, alignItems: "flex-start", flexWrap: "nowrap", flex: "1 1 280px", minWidth: 0 }}>
+                <input
+                  type="checkbox"
+                  checked={cacheEnabled}
+                  onChange={(e) => setCacheEnabled(e.target.checked)}
+                  aria-label="Enable response cache"
+                  style={{ marginTop: 3 }}
+                />
+                <span style={{ minWidth: 0 }}>
+                  <strong style={{ fontSize: 13 }}>Response cache</strong>
+                  <p className="muted" style={{ margin: "2px 0 0", fontSize: 12 }}>
+                    Serve byte-identical non-streaming prompts from KV instead of paying upstream twice.
+                  </p>
+                </span>
+              </label>
               <Button
                 type="button"
                 variant="ghost"
+                size="sm"
                 disabled={purging}
                 onClick={async () => {
                   setPurging(true);
@@ -189,11 +194,9 @@ export default function Settings({ onStatusChange }: { onStatusChange: () => Pro
                 {purging ? "Purging…" : "Purge cache"}
               </Button>
             </div>
-            <div className="row right">
-              <Button variant="primary" type="submit" disabled={busy || !dirty}>
-                {busy ? <Spinner /> : dirty ? "Save changes" : "All changes saved"}
-              </Button>
-            </div>
+            <Field label="Cache TTL (seconds)" hint="30 – 86400">
+              <input className="input" type="number" min={30} max={86400} value={cacheTtl} onChange={(e) => setCacheTtl(e.target.value)} />
+            </Field>
           </form>
         </Card>
 
@@ -232,11 +235,6 @@ export default function Settings({ onStatusChange }: { onStatusChange: () => Pro
               Detects emails, phone numbers, card numbers (Luhn-checked), SSNs, JWTs, cloud keys and private key blocks.
               Matches are reported on the response as <code className="mono">x-glitchroute-guardrails</code>.
             </p>
-            <div className="row right">
-              <Button variant="primary" onClick={() => void save()} disabled={busy || !dirty}>
-                {busy ? <Spinner /> : dirty ? "Save changes" : "All changes saved"}
-              </Button>
-            </div>
           </div>
         </Card>
 
@@ -262,11 +260,6 @@ export default function Settings({ onStatusChange }: { onStatusChange: () => Pro
               A request never spends more attempts than it has candidates, so a model with one candidate
               fails once instead of retrying itself.
             </p>
-            <div className="row right">
-              <Button variant="primary" onClick={() => void save()} disabled={busy || !dirty}>
-                {busy ? <Spinner /> : dirty ? "Save changes" : "All changes saved"}
-              </Button>
-            </div>
           </div>
         </Card>
 
@@ -302,11 +295,6 @@ export default function Settings({ onStatusChange }: { onStatusChange: () => Pro
               </span>
               <input type="checkbox" checked={semanticRouting} onChange={(e) => setSemanticRouting(e.target.checked)} aria-label="Enable semantic routing" />
             </label>
-            <div className="row right">
-              <Button variant="primary" onClick={() => void save()} disabled={busy || !dirty}>
-                {busy ? <Spinner /> : dirty ? "Save changes" : "All changes saved"}
-              </Button>
-            </div>
           </div>
         </Card>
       </div>

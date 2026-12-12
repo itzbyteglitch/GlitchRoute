@@ -1,3 +1,4 @@
+import { Modal } from "./overlay";
 import {
   Component,
   cloneElement,
@@ -43,6 +44,8 @@ export function useToast() {
   return useContext(ToastContext);
 }
 
+export { Modal };
+
 const ICONS: Record<string, string> = {
   overview: "M3 3h7v7H3zM14 3h7v4h-7zM14 11h7v10h-7zM3 14h7v7H3z",
   keys: "M14 7a4 4 0 1 0-3.2 3.9L9 12.7V15H6.7v2.3H4.4V20H3v-3.6l7-7A4 4 0 0 0 14 7Zm1.5-1.5v.01",
@@ -65,7 +68,6 @@ const ICONS: Record<string, string> = {
   alert: "M12 4 2.5 20h19L12 4ZM12 10v4M12 17.5v.01",
   trash: "M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v6M14 11v6",
   arrow: "M5 12h14M13 6l6 6-6 6",
-  critic: "M12 3l2.6 5.6L21 9.6l-4.5 4.2 1.1 6.2L12 17l-5.6 3 1.1-6.2L3 9.6l6.4-1",
 };
 
 export function Icon({ name, size = 16 }: { name: keyof typeof ICONS | string; size?: number }) {
@@ -156,6 +158,7 @@ export function Button({ children, variant = "default", size, ...props }: {
 export const REPO_URL = "https://github.com/itzbyteglitch/GlitchRoute";
 export const OWNER_URL = "https://github.com/itzbyteglitch";
 export const OWNER_NAME = "ItzByteGlitch";
+export const OWNER_CONTACT = "admin@itzbyteglitch.qzz.io";
 export const REPO_LABEL = "itzbyteglitch/GlitchRoute";
 
 /** Official octocat mark: filled, so it needs its own component rather than the stroke icon set. */
@@ -196,6 +199,8 @@ export function SiteFooter() {
         Made by{" "}
         <a href={OWNER_URL} target="_blank" rel="noreferrer noopener">{OWNER_NAME}</a>
         {" | "}GlitchRoute © 2026
+        {" | "}
+        <a href={`mailto:${OWNER_CONTACT}`}>{OWNER_CONTACT}</a>
       </p>
       <p className="site-footer-legal">{INDEPENDENT_PROJECT_DISCLAIMER}</p>
     </footer>
@@ -219,8 +224,17 @@ export function Field({ label, hint, children }: { label: string; hint?: string;
   );
 }
 
-export function Badge({ children, tone = "default" }: { children: ReactNode; tone?: "default" | "good" | "warn" | "bad" | "info" }) {
-  return <span className={`badge${tone === "default" ? "" : ` ${tone}`}`}>{children}</span>;
+export function Badge({ children, tone = "default", className, title }: {
+  children: ReactNode;
+  tone?: "default" | "good" | "warn" | "bad" | "info";
+  className?: string;
+  title?: string;
+}) {
+  return (
+    <span className={`badge${tone === "default" ? "" : ` ${tone}`}${className ? ` ${className}` : ""}`} title={title}>
+      {children}
+    </span>
+  );
 }
 
 export function Spinner() {
@@ -241,40 +255,30 @@ export function Empty({ title, children, action, compact }: { title: string; chi
   );
 }
 
-export function Modal({ title, children, onClose, wide }: {
-  title: string;
-  children: ReactNode;
-  onClose: () => void;
-  wide?: boolean;
+export function Stat({ label, value, hint, delta, children }: {
+  label: string;
+  value: ReactNode;
+  hint?: ReactNode;
+  /** Change against the previous period, as a fraction (0.12 = +12%). */
+  delta?: number | null;
+  children?: ReactNode;
 }) {
-  useEffect(() => {
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key === "Escape") onClose();
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [onClose]);
-  return (
-    <div className="modal-backdrop" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
-      <div className={`modal${wide ? " wide" : ""}`} role="dialog" aria-modal="true" aria-label={title}>
-        <div className="modal-head">
-          <h2>{title}</h2>
-          <Button variant="ghost" size="sm" onClick={onClose} aria-label="Close">
-            <Icon name="close" size={14} />
-          </Button>
-        </div>
-        <div className="modal-body">{children}</div>
-      </div>
-    </div>
-  );
-}
-
-export function Stat({ label, value, hint }: { label: string; value: ReactNode; hint?: ReactNode }) {
+  const direction = delta === null || delta === undefined || !Number.isFinite(delta) ? null : delta > 0.0005 ? "up" : delta < -0.0005 ? "down" : "flat";
   return (
     <div className="stat">
       <span className="stat-label">{label}</span>
       <span className="stat-value">{value}</span>
-      {hint && <span className="stat-hint">{hint}</span>}
+      <span className="stat-meta">
+        {direction && (
+          <span className={`delta ${direction}`}>
+            {direction === "up" ? "▲" : direction === "down" ? "▼" : "•"}{" "}
+            {Math.abs(delta! * 100).toFixed(Math.abs(delta! * 100) >= 10 ? 0 : 1)}%
+            <span className="sr-only"> versus the previous period</span>
+          </span>
+        )}
+        {hint && <span className="stat-hint">{hint}</span>}
+      </span>
+      {children}
     </div>
   );
 }
@@ -318,10 +322,9 @@ export function Confirm({ title, message, confirmLabel = "Confirm", onConfirm, o
 }) {
   const [busy, setBusy] = useState(false);
   return (
-    <Modal title={title} onClose={onClose}>
-      <p className="muted" style={{ marginBottom: 18 }}>{message}</p>
+    <Modal title={title} onClose={onClose} description={message}>
       <div className="row right">
-        <Button variant="ghost" onClick={onClose}>Cancel</Button>
+        <Button variant="ghost" onClick={onClose} disabled={busy}>Cancel</Button>
         <Button
           variant={danger ? "danger" : "primary"}
           disabled={busy}
@@ -339,89 +342,6 @@ export function Confirm({ title, message, confirmLabel = "Confirm", onConfirm, o
         </Button>
       </div>
     </Modal>
-  );
-}
-
-export function Sparkline({ values, height = 64, label }: { values: number[]; height?: number; label?: string }) {
-  if (values.length === 0) return null;
-  const max = Math.max(1, ...values);
-  const series = values.length === 1 ? [values[0]!, values[0]!] : values;
-  const step = 100 / (series.length - 1);
-  const points = series.map((value, index) => [index * step, 100 - (value / max) * 88 - 6] as const);
-  const line = points.map(([x, y], index) => `${index === 0 ? "M" : "L"}${x.toFixed(2)},${y.toFixed(2)}`).join(" ");
-  const area = `${line} L100,100 L0,100 Z`;
-  return (
-    <svg
-      viewBox="0 0 100 100"
-      preserveAspectRatio="none"
-      style={{ width: "100%", height, display: "block", overflow: "visible" }}
-      role="img"
-      aria-label={label ?? "Trend"}
-    >
-      <defs>
-        <linearGradient id="spark-fill" x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0%" stopColor="var(--accent)" stopOpacity="0.55" />
-          <stop offset="100%" stopColor="var(--accent)" stopOpacity="0" />
-        </linearGradient>
-      </defs>
-      <path d={area} fill="url(#spark-fill)" />
-      <path
-        d={line}
-        fill="none"
-        stroke="var(--ink)"
-        strokeWidth="1.6"
-        vectorEffect="non-scaling-stroke"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-        pathLength={1}
-        style={{ strokeDasharray: 1, animation: "spark-draw 900ms var(--ease) both" }}
-      />
-    </svg>
-  );
-}
-
-export function BarChart({ data, labelKey, valueKey, tone = "good", unit = "" }: {
-  data: Array<Record<string, unknown>>;
-  labelKey: string;
-  valueKey: string;
-  tone?: "good" | "bad";
-  unit?: string;
-}) {
-  const values = data.map((row) => Number(row[valueKey] ?? 0));
-  const max = Math.max(1, ...values);
-  if (data.length === 0) return <div className="empty">No data yet</div>;
-  const total = values.reduce((sum, value) => sum + value, 0);
-  const peak = values.indexOf(Math.max(...values));
-  const short = (value: unknown) => String(value ?? "").replace(/^\d{4}-/, "");
-  return (
-    <div className="chart">
-      <div className="chart-scale">
-        <span>{max}{unit}</span>
-        <span>0</span>
-      </div>
-      <div className="chart-body">
-        <div className={`bar-chart ${tone}`} role="img" aria-label={`${valueKey} by ${labelKey}`}>
-          {data.map((row, index) => (
-            <div
-              key={index}
-              className={`bar${values[index] === 0 ? " zero" : ""}`}
-              style={{
-                height: values[index] === 0 ? "2%" : `${Math.max(4, (values[index]! / max) * 100)}%`,
-                animationDelay: `${index * 22}ms`,
-              }}
-              title={`${String(row[labelKey])}: ${values[index]}${unit}`}
-            />
-          ))}
-        </div>
-        <div className="bar-legend">
-          <span>{short(data[0]?.[labelKey])}</span>
-          <span className="faint">
-            {total}{unit} total · peak {values[peak] ?? 0}{unit} on {short(data[peak]?.[labelKey])}
-          </span>
-          <span>{short(data[data.length - 1]?.[labelKey])}</span>
-        </div>
-      </div>
-    </div>
   );
 }
 

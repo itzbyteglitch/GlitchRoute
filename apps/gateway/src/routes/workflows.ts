@@ -138,7 +138,7 @@ async function runTest(env: Env, workflow: WorkflowView, body: Record<string, un
   const requestedModel = optionalString(body.model, "model", 200) ?? "auto";
   const send = optionalBoolean(body.send, "send") === true;
   const started = Date.now();
-  const { snapshot, candidates } = await candidatesFor(env, requestedModel);
+  const { candidates } = await candidatesFor(env, requestedModel);
   const result = interpretWorkflow(workflow.graph, { requestedModel, candidates, streaming: false });
   const strategy = result.plan.strategy ?? "auto";
   const selection = selectCandidate(result.pool, {

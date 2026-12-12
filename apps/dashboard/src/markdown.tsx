@@ -6,7 +6,7 @@ import { Fragment, type ReactNode } from "react";
  * headings, lists, quotes, fenced code, inline code, bold, italics and links.
  */
 
-function highlight(code: string, language: string): ReactNode[] {
+function highlight(code: string, _language: string): ReactNode[] {
   const keywords =
     /^(const|let|var|function|return|if|else|for|while|import|from|export|class|new|await|async|try|catch|throw|true|false|null|undefined|def|elif|print|in|not|and|or|with|as)$/;
   const lines = code.split("\n");

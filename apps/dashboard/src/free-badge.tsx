@@ -19,5 +19,5 @@ export function FreeBadge({
   }
   if (model.freeTier === false) return <Badge>paid</Badge>;
   if (model.freeConfidence === "inferred") return <Badge tone="warn">possibly free</Badge>;
-  return <Badge tone="warn">unknown price</Badge>;
+  return <Badge>unknown price</Badge>;
 }

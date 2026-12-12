@@ -113,7 +113,16 @@ export default function Models() {
           <h1>Models</h1>
           <p>Registered upstream models, capability flags and context windows. Capabilities drive candidate filtering at routing time.</p>
         </div>
-        <Button variant="primary" onClick={() => setAdding(true)} disabled={providers.length === 0}>Add model</Button>
+        <div className="row">
+          <Button
+            variant="ghost"
+            title="Recompute free-tier evidence from stored pricing and provider metadata"
+            onClick={() => act(() => api.post("/admin/api/models/reclassify"), "Free-tier classification refreshed")}
+          >
+            Reclassify free tiers
+          </Button>
+          <Button variant="primary" onClick={() => setAdding(true)} disabled={providers.length === 0}>Add model</Button>
+        </div>
       </div>
 
       <Card
@@ -127,13 +136,7 @@ export default function Models() {
               <option value="paid">Paid only</option>
               <option value="unknown">Unknown price</option>
             </select>
-            <Button
-              size="sm"
-              onClick={() => act(() => api.post("/admin/api/models/reclassify"), "Free-tier classification refreshed")}
-            >
-              Reclassify
-            </Button>
-            <select className="select" style={{ width: 170 }} value={capFilter} onChange={(e) => { setCapFilter(e.target.value); setVisibleCount(25); }}>
+            <select className="select" style={{ width: 170 }} value={capFilter} aria-label="Filter by capability" onChange={(e) => { setCapFilter(e.target.value); setVisibleCount(25); }}>
               <option value="">All capabilities</option>
               {CAPS.map((cap) => <option key={cap} value={cap}>{cap}</option>)}
             </select>
@@ -141,6 +144,7 @@ export default function Models() {
               className="input"
               style={{ width: 220 }}
               placeholder="Filter by model or provider"
+              aria-label="Filter models"
               value={filter}
               onChange={(e) => { setFilter(e.target.value); setVisibleCount(25); }}
             />
@@ -187,9 +191,9 @@ export default function Models() {
                         <FreeBadge model={model} />
                         <button
                           type="button"
-                          className="icon-btn"
-                          title={model.freeTier === true ? "Mark as paid" : "Mark as free"}
-                          aria-label={model.freeTier === true ? "Mark as paid" : "Mark as free"}
+                          className="mini-action"
+                          title={model.freeTier === true ? "Override: mark this model as paid" : "Override: mark this model as free"}
+                          aria-label={model.freeTier === true ? `Mark ${model.modelId} as paid` : `Mark ${model.modelId} as free`}
                           onClick={() =>
                             act(
                               () => api.patch(`/admin/api/models/${model.id}`, { freeTier: model.freeTier === true ? false : true }),
@@ -197,13 +201,13 @@ export default function Models() {
                             )
                           }
                         >
-                          <Icon name="check" size={14} />
+                          {model.freeTier === true ? "→ paid" : "→ free"}
                         </button>
                       </div>
                     </td>
                     <td data-label="Capabilities">
                       <div className="row wrap" style={{ gap: 4 }}>
-                        {CAPS.filter((cap) => model.capabilities[cap]).map((cap) => <Badge key={cap} tone="info">{cap}</Badge>)}
+                        {CAPS.filter((cap) => model.capabilities[cap]).map((cap) => <Badge key={cap} className="cap">{cap}</Badge>)}
                       </div>
                     </td>
                     <td className="right">
@@ -242,7 +246,7 @@ export default function Models() {
 
       <Card title="Model aliases" subtitle="Aliases and built-in auto targets resolve before exact model matching.">
         <div className="row wrap" style={{ marginBottom: 14 }}>
-          {builtIn.map((alias) => <Badge key={alias} tone="info">{alias}</Badge>)}
+          {builtIn.map((alias) => <Badge key={alias} className="cap mono">{alias}</Badge>)}
         </div>
         {aliases.length > 0 && (
           <div className="table-wrap" style={{ marginBottom: 14 }}>

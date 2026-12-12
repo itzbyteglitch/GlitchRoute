@@ -51,8 +51,7 @@ and cloud keys, in `off`, `redact` or `block` mode. A daily budget ceiling can a
 paid routing.
 
 **Administration.** A React control plane covers overview, keys, providers, models, routing,
-combos, analytics, logs, settings and a critic that grades the live configuration against what a
-best-in-class router needs. Every control calls a real endpoint; nothing is simulated.
+combos, analytics, logs and settings. Every control calls a real endpoint; nothing is simulated.
 
 ## Repository layout
 

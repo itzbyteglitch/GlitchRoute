@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { api } from "../api";
-import { Badge, Button, Card, Confirm, Empty, Field, Modal, Spinner, useToast } from "../ui";
+import { Badge, Button, Card, Confirm, Empty, Field, Icon, Modal, PageHeader, Spinner, useToast } from "../ui";
 
 interface ComboCandidate { providerId: string | null; model: string; weight: number; position: number }
 interface Combo {
@@ -55,13 +55,11 @@ export default function Combos() {
 
   return (
     <div className="stack">
-      <div className="page-head">
-        <div>
-          <h1>Combos</h1>
-          <p>Combos expose a single model name across several upstream candidates with weights and a routing strategy.</p>
-        </div>
-        <Button variant="primary" onClick={() => setCreating(true)}>Create combo</Button>
-      </div>
+      <PageHeader
+        title="Combos"
+        description="One model name across several upstream candidates, with weights and a routing strategy."
+        actions={<Button variant="primary" onClick={() => setCreating(true)}>Create combo</Button>}
+      />
 
       {loading ? (
         <div className="row"><Spinner /><span className="muted">Loading combos…</span></div>
@@ -71,7 +69,9 @@ export default function Combos() {
         </Empty>
       ) : (
         <div className="stack">
-          {combos.map((combo) => (
+          {combos.map((combo) => {
+            const totalWeight = Math.max(1, combo.candidates.reduce((sum, entry) => sum + entry.weight, 0));
+            return (
             <Card
               key={combo.id}
               title={<span className="row" style={{ gap: 8 }}>{combo.name} <Badge tone={combo.enabled ? "good" : "warn"}>{combo.enabled ? "enabled" : "disabled"}</Badge><Badge tone="info">{combo.strategy}</Badge></span>}
@@ -89,27 +89,59 @@ export default function Combos() {
                     }
                   }}>Test</Button>
                   <Button size="sm" onClick={() => setEditing(combo)}>Edit</Button>
-                  <Button size="sm" variant="danger" onClick={() => setDeleting(combo)}>Delete</Button>
+                  <button
+                    type="button"
+                    className="icon-btn danger"
+                    aria-label={`Delete ${combo.name}`}
+                    title={`Delete ${combo.name}`}
+                    onClick={() => setDeleting(combo)}
+                  >
+                    <Icon name="trash" size={14} />
+                  </button>
                 </>
               }
             >
               <div className="table-wrap">
                 <table>
-                  <thead><tr><th scope="col">#</th><th scope="col">Model</th><th scope="col">Provider</th><th scope="col">Weight</th></tr></thead>
+                  <thead>
+                    <tr>
+                      <th scope="col">#</th>
+                      <th scope="col">Model</th>
+                      <th scope="col">Provider</th>
+                      <th scope="col" className="right">Weight</th>
+                      <th scope="col">Share</th>
+                    </tr>
+                  </thead>
                   <tbody>
                     {combo.candidates.map((candidate) => (
                       <tr key={`${candidate.model}-${candidate.position}`}>
                         <td className="mono muted">{candidate.position + 1}</td>
                         <td className="mono">{candidate.model}</td>
                         <td className="muted">{candidate.providerId ?? "any"}</td>
-                        <td className="mono">{candidate.weight}</td>
+                        <td className="mono right">{candidate.weight}</td>
+                        <td>
+                          <div className="row" style={{ gap: 8, flexWrap: "nowrap" }}>
+                            <div className="rank-track" style={{ flex: 1 }} aria-hidden="true">
+                              <span
+                                style={{
+                                  width: `${Math.max(2, (candidate.weight / totalWeight) * 100)}%`,
+                                  background: "var(--chart-1)",
+                                }}
+                              />
+                            </div>
+                            <span className="rank-hint mono" style={{ minWidth: 32, textAlign: "right" }}>
+                              {Math.round((candidate.weight / totalWeight) * 100)}%
+                            </span>
+                          </div>
+                        </td>
                       </tr>
                     ))}
                   </tbody>
                 </table>
               </div>
             </Card>
-          ))}
+            );
+          })}
         </div>
       )}
 

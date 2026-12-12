@@ -46,6 +46,7 @@ import {
   type WorkflowGraph,
 } from "@glitchroute/core";
 import { ApiError, api, timeAgo } from "../api";
+import { Popover } from "../overlay";
 import { Badge, Button, Field, Modal, Spinner, useToast } from "../ui";
 import { RouteNodeCard, nodeSummary, type RouteFlowNode } from "./routing-node";
 import {
@@ -173,7 +174,7 @@ export default function Routing() {
             type="button"
             role="tab"
             aria-selected={tab === "workflows"}
-            className={`tab ${tab === "workflows" ? "tab-active" : ""}`}
+            className="tab"
             onClick={() => setTab("workflows")}
           >
             Workflows
@@ -182,7 +183,7 @@ export default function Routing() {
             type="button"
             role="tab"
             aria-selected={tab === "advanced"}
-            className={`tab ${tab === "advanced" ? "tab-active" : ""}`}
+            className="tab"
             onClick={() => setTab("advanced")}
           >
             Policies &amp; preview
@@ -235,6 +236,8 @@ function WorkflowStudio() {
   const history = useRef<Array<{ nodes: RouteFlowNode[]; edges: Edge[] }>>([]);
   const future = useRef<Array<{ nodes: RouteFlowNode[]; edges: Edge[] }>>([]);
   const fileInput = useRef<HTMLInputElement | null>(null);
+  const moreButton = useRef<HTMLButtonElement | null>(null);
+  const [moreOpen, setMoreOpen] = useState(false);
 
   const selected = workflows.find((entry) => entry.id === selectedId) ?? null;
   const activeNode = nodes.find((node) => node.id === selectedNodeId) ?? null;
@@ -287,9 +290,8 @@ function WorkflowStudio() {
   openRef.current = open;
   useEffect(() => {
     const workflow = workflows.find((entry) => entry.id === selectedId);
-    if (workflow) openRef.current(workflow);
     // Re-open only when the selected id changes, not when its metadata updates.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    if (workflow) openRef.current(workflow);
   }, [selectedId]);
 
   const snapshot = useCallback(() => {
@@ -758,15 +760,40 @@ function WorkflowStudio() {
           >
             {selected?.status === "active" ? "Deactivate" : "Activate"}
           </Button>
-          <details className="routing-more">
-            <summary aria-label="More actions"><ChevronDown size={14} /></summary>
-            <div className="routing-more-menu">
-              <button type="button" onClick={() => void duplicate()}><Copy size={13} /> Duplicate</button>
-              <button type="button" onClick={() => void exportWorkflow()}><Download size={13} /> Export JSON</button>
-              <button type="button" onClick={() => fileInput.current?.click()}><Upload size={13} /> Import JSON</button>
-              <button type="button" className="danger" onClick={() => setDeleting(true)}><Trash2 size={13} /> Delete</button>
-            </div>
-          </details>
+          <button
+            ref={moreButton}
+            type="button"
+            className="icon-btn"
+            aria-label="More workflow actions"
+            aria-haspopup="menu"
+            aria-expanded={moreOpen}
+            onClick={() => setMoreOpen((open) => !open)}
+          >
+            <ChevronDown size={14} />
+          </button>
+          <Popover
+            open={moreOpen}
+            onClose={() => setMoreOpen(false)}
+            anchorRef={moreButton}
+            label="Workflow actions"
+            align="end"
+            minWidth={190}
+            autoFocus
+          >
+            <button type="button" role="menuitem" className="popover-item" onClick={() => { setMoreOpen(false); void duplicate(); }}>
+              <Copy size={13} /> Duplicate
+            </button>
+            <button type="button" role="menuitem" className="popover-item" onClick={() => { setMoreOpen(false); void exportWorkflow(); }}>
+              <Download size={13} /> Export JSON
+            </button>
+            <button type="button" role="menuitem" className="popover-item" onClick={() => { setMoreOpen(false); fileInput.current?.click(); }}>
+              <Upload size={13} /> Import JSON
+            </button>
+            <hr className="popover-sep" />
+            <button type="button" role="menuitem" className="popover-item danger" onClick={() => { setMoreOpen(false); setDeleting(true); }}>
+              <Trash2 size={13} /> Delete workflow
+            </button>
+          </Popover>
           <input
             ref={fileInput}
             type="file"

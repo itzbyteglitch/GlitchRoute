@@ -1,7 +1,8 @@
 import { useEffect, useState } from "react";
-import { api, formatDate, formatNumber } from "../api";
+import { api, formatDate, formatExact, formatNumber } from "../api";
 import { padDays } from "../lib/series";
-import { AnimatedNumber, Badge, BarChart, Button, Card, Empty, Icon, IdChip, PageHeader, Sparkline, Spinner, Stat } from "../ui";
+import { AnimatedNumber, Badge, Button, Card, Empty, Icon, IdChip, PageHeader, Spinner, Stat } from "../ui";
+import { Sparkline, TimeSeriesChart, formatCompact } from "../charts";
 
 interface OverviewData {
   requests: number;
@@ -65,6 +66,14 @@ export default function Overview({ onNavigate }: { onNavigate?: (page: string) =
   const successRate = data.requests > 0 ? (data.successes / data.requests) * 100 : 0;
   const daily = padDays(data.daily, 14);
   const trend = daily.map((row) => Number(row.requests ?? 0));
+  const traffic = daily.map((row) => ({
+    label: String(row.day ?? ""),
+    values: { successes: Number(row.successes ?? 0), failures: Number(row.failures ?? 0) },
+  }));
+  const latencySeries = daily.map((row) => {
+    const requests = Number(row.requests ?? 0);
+    return { label: String(row.day ?? ""), values: { latency: requests > 0 ? Math.round(Number(row.latency_total ?? 0) / requests) : 0 } };
+  });
   const fresh = data.providers === 0;
 
   return (
@@ -90,13 +99,13 @@ export default function Overview({ onNavigate }: { onNavigate?: (page: string) =
               <Badge tone={successRate >= 99 ? "good" : successRate >= 90 ? "warn" : "bad"}>{successRate.toFixed(1)}% success</Badge>
             </div>
             <p className="muted" style={{ fontSize: 12.5, marginTop: 6 }}>
-              {formatNumber(data.tokens)} tokens · ${data.costUsd.toFixed(2)} spend · {formatNumber(data.avgLatencyMs)} ms average
+              {formatNumber(data.tokens)} tokens · ${data.costUsd.toFixed(2)} spend · {formatExact(data.avgLatencyMs)} ms average
             </p>
             <div className="hero-endpoint">
               <span className="stat-label">OpenAI-compatible endpoint</span>
               <IdChip value={`${window.location.origin}/v1`} label="base URL" />
             </div>
-            {trend.filter((value) => value > 0).length >= 2 && (
+            {trend.filter((value) => value > 0).length >= 3 && (
               <div style={{ marginTop: 18 }}>
                 <Sparkline values={trend} height={72} label="Request trend, last 14 days" />
               </div>
@@ -191,36 +200,52 @@ export default function Overview({ onNavigate }: { onNavigate?: (page: string) =
         />
         <Stat
           label="Avg latency"
-          value={<><AnimatedNumber value={data.avgLatencyMs} format={formatNumber} /> ms</>}
+          value={<><AnimatedNumber value={data.avgLatencyMs} format={formatExact} /> ms</>}
           hint="All calls, including failures"
         />
       </div>
 
       {routing && (
-        <Card
-          title="Routing status"
-          subtitle="Default strategy and per-model overrides."
-          actions={<Button size="sm" onClick={() => onNavigate?.("routing")}>Configure</Button>}
-        >
-          <div className="row wrap" style={{ gap: 10, alignItems: "center" }}>
-            <Badge tone="info">default · {routing.defaultStrategy}</Badge>
-            <span className="muted" style={{ fontSize: 12.5 }}>
-              {routing.policies.length === 0
-                ? "No overrides — every request uses the default strategy."
-                : `${routing.policies.length} override${routing.policies.length === 1 ? "" : "s"} active`}
-            </span>
-          </div>
-        </Card>
+        <div className="status-strip">
+          <span className="stat-label">Routing</span>
+          <Badge tone="info">default · {routing.defaultStrategy}</Badge>
+          <span className="muted" style={{ fontSize: 12.5 }}>
+            {routing.policies.length === 0
+              ? "No overrides — every request uses the default strategy."
+              : `${routing.policies.length} model override${routing.policies.length === 1 ? "" : "s"} active`}
+          </span>
+          <Button size="sm" variant="ghost" onClick={() => onNavigate?.("routing")}>
+            Configure <Icon name="arrow" size={13} />
+          </Button>
+        </div>
       )}
 
-      <div className="grid cols-2">
-        <Card title="Request volume" subtitle="Last 14 days">
-          <BarChart data={daily} labelKey="day" valueKey="requests" />
-        </Card>
-        <Card title="Failures" subtitle="Last 14 days">
-          <BarChart data={daily} labelKey="day" valueKey="failures" tone="bad" />
-        </Card>
-      </div>
+      <Card title="Request volume" subtitle="Answered and failed requests per day, last 14 days.">
+        <TimeSeriesChart
+          data={traffic}
+          series={[
+            { key: "successes", label: "Answered", color: "var(--chart-1)" },
+            { key: "failures", label: "Failed", color: "var(--chart-2)" },
+          ]}
+          stacked
+          height={220}
+          ariaLabel="Requests per day over the last 14 days"
+          emptyLabel="No requests in the last 14 days"
+        />
+      </Card>
+
+      <Card title="Latency" subtitle="Average wall-clock time per request, including failed attempts.">
+        <TimeSeriesChart
+          data={latencySeries}
+          series={[{ key: "latency", label: "Average latency", color: "var(--chart-4)" }]}
+          kind="line"
+          height={180}
+          unit=" ms"
+          formatValue={formatCompact}
+          ariaLabel="Average latency per day over the last 14 days"
+          emptyLabel="No latency samples in the last 14 days"
+        />
+      </Card>
 
       <div className="grid cols-2">
         <Card title="Provider health" subtitle="Accounts and observed latency">
@@ -265,7 +290,9 @@ export default function Overview({ onNavigate }: { onNavigate?: (page: string) =
                     return (
                       <tr key={index}>
                         <td className="muted nowrap" data-label="Time">{formatDate(String(row.ts ?? ""))}</td>
-                        <td className="mono nowrap" data-label="Model">{String(row.model ?? "—")}</td>
+                        <td className="mono nowrap" data-label="Model" title={String(row.resolved_model ?? row.model ?? "")}>
+                          {String(row.resolved_model ?? row.model ?? "—")}
+                        </td>
                         <td className="muted nowrap" data-label="Provider">
                           {row.provider_id ? providerNames[String(row.provider_id)] ?? `${String(row.provider_id).slice(0, 8)}…` : "—"}
                         </td>

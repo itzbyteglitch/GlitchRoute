@@ -18,7 +18,6 @@ const Landing = lazy(() => import("./pages/Landing"));
 const Docs = lazy(() => import("./pages/Docs"));
 const Playground = lazy(() => import("./pages/Playground"));
 const PlaygroundStudio = lazy(() => import("./pages/PlaygroundStudio"));
-const Critic = lazy(() => import("./pages/Critic"));
 
 export interface AuthStatus {
   initialized: boolean;
@@ -38,7 +37,6 @@ type PageId =
   | "models"
   | "routing"
   | "combos"
-  | "critic"
   | "settings";
 
 interface NavItem { id: PageId; label: string; icon: string; hint: string }
@@ -56,7 +54,6 @@ const NAV: Array<{ group: string; items: NavItem[] }> = [
     { id: "models", label: "Models", icon: "models", hint: "Catalog and pricing" },
     { id: "routing", label: "Routing", icon: "routing", hint: "Strategy and fallbacks" },
     { id: "combos", label: "Combos", icon: "combos", hint: "Model groups" },
-    { id: "critic", label: "Critic", icon: "critic", hint: "Gap analysis and router checklist" },
   ]},
   { group: "System", items: [
     { id: "settings", label: "Settings", icon: "settings", hint: "Retention and backups" },
@@ -298,7 +295,6 @@ export default function App() {
               {page === "models" && <Models />}
               {page === "routing" && <Routing />}
               {page === "combos" && <Combos />}
-              {page === "critic" && <Critic />}
               {page === "analytics" && <Analytics />}
               {page === "logs" && <Logs />}
               {page === "settings" && <Settings onStatusChange={refreshStatus} />}

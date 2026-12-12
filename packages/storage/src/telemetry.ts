@@ -6,6 +6,8 @@ export interface UsageInput {
   providerId: string | null;
   accountId: string | null;
   model: string | null;
+  /** Upstream model id that actually answered, when a call succeeded. */
+  resolvedModel?: string | null;
   status: number;
   latencyMs: number;
   promptTokens: number;
@@ -43,10 +45,10 @@ export async function recordUsage(db: D1Database, input: UsageInput) {
     .run();
   await db
     .prepare(
-      `INSERT INTO usage_summaries (id, day, key_id, provider_id, model, requests, successes, failures,
+      `INSERT INTO usage_summaries (id, day, key_id, provider_id, model, resolved_model, requests, successes, failures,
         prompt_tokens, completion_tokens, total_tokens, latency_ms_total)
-       VALUES (?, ?, ?, ?, ?, 1, ?, ?, ?, ?, ?, ?)
-       ON CONFLICT(day, key_id, provider_id, model) DO UPDATE SET
+       VALUES (?, ?, ?, ?, ?, ?, 1, ?, ?, ?, ?, ?, ?)
+       ON CONFLICT(day, key_id, provider_id, model, resolved_model) DO UPDATE SET
          requests = requests + 1,
          successes = successes + excluded.successes,
          failures = failures + excluded.failures,
@@ -61,6 +63,7 @@ export async function recordUsage(db: D1Database, input: UsageInput) {
       input.keyId,
       input.providerId,
       input.model,
+      input.resolvedModel ?? null,
       success,
       success ? 0 : 1,
       input.promptTokens,
@@ -206,47 +209,83 @@ export async function overview(db: D1Database) {
 }
 
 export async function analytics(db: D1Database, days = 14) {
-  const since = new Date(Date.now() - days * 864e5).toISOString().slice(0, 10);
-  const daily = await all<Record<string, unknown>>(
-    db
-      .prepare(
-        `SELECT day, SUM(requests) AS requests, SUM(successes) AS successes, SUM(failures) AS failures,
-                SUM(prompt_tokens) AS prompt_tokens, SUM(completion_tokens) AS completion_tokens,
-                SUM(total_tokens) AS tokens, SUM(latency_ms_total) AS latency_total
-         FROM usage_summaries WHERE day >= ? GROUP BY day ORDER BY day ASC`,
-      )
-      .bind(since),
-  );
-  const byProvider = await all<Record<string, unknown>>(
-    db
-      .prepare(
-        `SELECT s.provider_id, p.name AS provider_name,
-                SUM(s.requests) AS requests, SUM(s.failures) AS failures, SUM(s.total_tokens) AS tokens,
-                SUM(s.latency_ms_total) AS latency_total
-         FROM usage_summaries s LEFT JOIN providers p ON p.id = s.provider_id
-         WHERE s.day >= ? AND s.provider_id IS NOT NULL
-         GROUP BY s.provider_id ORDER BY requests DESC`,
-      )
-      .bind(since),
-  );
-  const byModel = await all<Record<string, unknown>>(
-    db
-      .prepare(
-        `SELECT model, SUM(requests) AS requests, SUM(failures) AS failures, SUM(total_tokens) AS tokens
-         FROM usage_summaries WHERE day >= ? AND model IS NOT NULL GROUP BY model ORDER BY requests DESC LIMIT 25`,
-      )
-      .bind(since),
-  );
-  const byKey = await all<Record<string, unknown>>(
-    db
-      .prepare(
-        `SELECT s.key_id, k.name, SUM(s.requests) AS requests, SUM(s.total_tokens) AS tokens
-         FROM usage_summaries s LEFT JOIN api_keys k ON k.id = s.key_id
-         WHERE s.day >= ? AND s.key_id IS NOT NULL GROUP BY s.key_id ORDER BY requests DESC LIMIT 25`,
-      )
-      .bind(since),
-  );
-  return { daily, byProvider, byModel, byKey };
+  const window = Math.min(Math.max(Math.trunc(days), 1), 90);
+  const dayMs = 864e5;
+  const startOfToday = new Date(new Date().toISOString().slice(0, 10) + "T00:00:00.000Z").getTime();
+  const since = new Date(startOfToday - (window - 1) * dayMs).toISOString().slice(0, 10);
+  const previousSince = new Date(startOfToday - (window * 2 - 1) * dayMs).toISOString().slice(0, 10);
+
+  const totalsSql = `SELECT COALESCE(SUM(requests), 0) AS requests, COALESCE(SUM(successes), 0) AS successes,
+                            COALESCE(SUM(failures), 0) AS failures, COALESCE(SUM(total_tokens), 0) AS tokens,
+                            COALESCE(SUM(latency_ms_total), 0) AS latency_total
+                     FROM usage_summaries WHERE day >= ? AND day < ?`;
+
+  const [daily, byProvider, byModel, byKey, current, previous] = await Promise.all([
+    all<Record<string, unknown>>(
+      db
+        .prepare(
+          `SELECT day, SUM(requests) AS requests, SUM(successes) AS successes, SUM(failures) AS failures,
+                  SUM(prompt_tokens) AS prompt_tokens, SUM(completion_tokens) AS completion_tokens,
+                  SUM(total_tokens) AS tokens, SUM(latency_ms_total) AS latency_total
+           FROM usage_summaries WHERE day >= ? GROUP BY day ORDER BY day ASC`,
+        )
+        .bind(since),
+    ),
+    all<Record<string, unknown>>(
+      db
+        .prepare(
+          `SELECT s.provider_id, p.name AS provider_name,
+                  SUM(s.requests) AS requests, SUM(s.successes) AS successes, SUM(s.failures) AS failures,
+                  SUM(s.total_tokens) AS tokens, SUM(s.latency_ms_total) AS latency_total
+           FROM usage_summaries s LEFT JOIN providers p ON p.id = s.provider_id
+           WHERE s.day >= ? AND s.provider_id IS NOT NULL
+           GROUP BY s.provider_id ORDER BY requests DESC`,
+        )
+        .bind(since),
+    ),
+    // Group on the model that answered. Rows written before resolved-model tracking keep
+    // the requested label, so the dashboard flags that instead of pretending they match.
+    all<Record<string, unknown>>(
+      db
+        .prepare(
+          `SELECT COALESCE(resolved_model, model) AS model,
+                  SUM(CASE WHEN resolved_model IS NULL THEN 1 ELSE 0 END) AS legacy_rows,
+                  SUM(requests) AS requests, SUM(failures) AS failures, SUM(total_tokens) AS tokens
+           FROM usage_summaries WHERE day >= ? AND COALESCE(resolved_model, model) IS NOT NULL
+           GROUP BY COALESCE(resolved_model, model) ORDER BY requests DESC LIMIT 25`,
+        )
+        .bind(since),
+    ),
+    all<Record<string, unknown>>(
+      db
+        .prepare(
+          `SELECT s.key_id, k.name, SUM(s.requests) AS requests, SUM(s.total_tokens) AS tokens
+           FROM usage_summaries s LEFT JOIN api_keys k ON k.id = s.key_id
+           WHERE s.day >= ? AND s.key_id IS NOT NULL GROUP BY s.key_id ORDER BY requests DESC LIMIT 25`,
+        )
+        .bind(since),
+    ),
+    first<Record<string, unknown>>(db.prepare(totalsSql).bind(since, new Date(startOfToday + dayMs).toISOString().slice(0, 10))),
+    first<Record<string, unknown>>(db.prepare(totalsSql).bind(previousSince, since)),
+  ]);
+
+  const shape = (row: Record<string, unknown> | null) => ({
+    requests: num(row?.requests),
+    successes: num(row?.successes),
+    failures: num(row?.failures),
+    tokens: num(row?.tokens),
+    latencyTotal: num(row?.latency_total),
+  });
+
+  return {
+    range: { days: window, since },
+    daily,
+    byProvider,
+    byModel,
+    byKey,
+    current: shape(current),
+    previous: shape(previous),
+  };
 }
 
 /** Weight of the newest sample in the latency average: recent behaviour should move the number. */

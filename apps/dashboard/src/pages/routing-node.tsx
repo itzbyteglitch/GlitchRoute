@@ -4,7 +4,6 @@ import {
   Ban,
   BadgePercent,
   Boxes,
-  Brain,
   CheckCircle2,
   Clock,
   CornerDownRight,

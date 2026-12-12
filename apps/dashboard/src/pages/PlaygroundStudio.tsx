@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ApiError, api, getCsrf, timeAgo } from "../api";
 import { Badge, Button, Field, Icon, Modal, Spinner, useToast } from "../ui";
+import { Popover } from "../overlay";
 import { FreeBadge } from "../free-badge";
 import { Markdown } from "../markdown";
 
@@ -91,6 +92,7 @@ export default function PlaygroundStudio() {
   const [models, setModels] = useState<ModelEntry[]>([]);
   const [modelsLoading, setModelsLoading] = useState(false);
   const [modelsError, setModelsError] = useState<string | null>(null);
+  const modelInput = useRef<HTMLInputElement | null>(null);
   const [model, setModel] = useState("auto");
   const [modelQuery, setModelQuery] = useState("");
   const [modelOpen, setModelOpen] = useState(false);
@@ -501,58 +503,71 @@ export default function PlaygroundStudio() {
             <Field label="Model" hint="Pick from /v1/models or type any model id. Manual ids are sent verbatim.">
               <div className="model-select">
                 <input
+                  ref={modelInput}
                   className="input"
                   value={model}
                   placeholder="auto"
+                  role="combobox"
+                  aria-autocomplete="list"
+                  aria-expanded={modelOpen}
+                  aria-controls={modelOpen ? "playground-model-list" : undefined}
                   onChange={(event) => {
                     setModel(event.target.value);
                     setModelQuery(event.target.value);
                     setModelOpen(true);
                   }}
                   onFocus={() => setModelOpen(true)}
-                  onBlur={() => window.setTimeout(() => setModelOpen(false), 120)}
+                  onKeyDown={(event) => {
+                    if (event.key === "Escape") setModelOpen(false);
+                  }}
                   aria-label="Model id"
-                  aria-expanded={modelOpen}
                 />
-                {modelOpen && (
-                  <div className="model-menu" role="listbox">
-                    <div className="model-menu-head">
-                      {modelsLoading ? <Spinner /> : `${models.length} model${models.length === 1 ? "" : "s"}`}
-                      {modelsError && <span className="bad">{modelsError}</span>}
-                    </div>
-                    {filteredModels.length === 0 && !modelsLoading && (
-                      <div className="model-menu-empty">
-                        {models.length === 0 ? "No models reported. Type an id to use it anyway." : "No model matches that search."}
-                      </div>
-                    )}
-                    {filteredModels.map((entry) => (
-                      <button
-                        key={entry.id}
-                        type="button"
-                        role="option"
-                        aria-selected={entry.id === model}
-                        className="model-option"
-                        onMouseDown={(event) => event.preventDefault()}
-                        onClick={() => {
-                          setModel(entry.id);
-                          setModelQuery(entry.id);
-                          setModelOpen(false);
-                        }}
-                      >
-                        <span className="model-option-id mono">{entry.id}</span>
-                        <span className="model-option-meta">
-                          {entry.provider && <span className="faint">{entry.provider}</span>}
-                          {capabilityChips(entry).map((cap) => (
-                            <span key={cap} className="badge">{cap}</span>
-                          ))}
-                          {entry.freeConfidence && entry.freeConfidence !== "unknown" && (
-                            <FreeBadge model={{ freeTier: entry.freeTier ?? null, freeConfidence: entry.freeConfidence }} />
-                          )}
-                        </span>
-                      </button>
-                    ))}
+                <Popover
+                  open={modelOpen}
+                  onClose={() => setModelOpen(false)}
+                  anchorRef={modelInput}
+                  label="Available models"
+                  role="listbox"
+                  matchWidth
+                  maxWidth={560}
+                  autoFocus={false}
+                >
+                  <div className="popover-head" id="playground-model-list">
+                    <span>{modelsLoading ? "Loading models…" : `${filteredModels.length} of ${models.length} models`}</span>
+                    {modelsError && <span className="bad">{modelsError}</span>}
                   </div>
-                )}
+                  {filteredModels.length === 0 && !modelsLoading && (
+                    <p className="popover-empty">
+                      {models.length === 0 ? "No models reported. Type an id to use it anyway." : "No model matches that search."}
+                    </p>
+                  )}
+                  {filteredModels.map((entry) => (
+                    <button
+                      key={entry.id}
+                      type="button"
+                      role="option"
+                      aria-selected={entry.id === model}
+                      className="popover-item model-option"
+                      onMouseDown={(event) => event.preventDefault()}
+                      onClick={() => {
+                        setModel(entry.id);
+                        setModelQuery(entry.id);
+                        setModelOpen(false);
+                      }}
+                    >
+                      <span className="model-option-id mono">{entry.id}</span>
+                      <span className="model-option-meta">
+                        {entry.provider && <span className="faint">{entry.provider}</span>}
+                        {capabilityChips(entry).map((cap) => (
+                          <span key={cap} className="badge">{cap}</span>
+                        ))}
+                        {(entry.freeTier === true || entry.freeConfidence === "inferred") && (
+                          <FreeBadge model={{ freeTier: entry.freeTier ?? null, freeConfidence: entry.freeConfidence ?? "unknown" }} />
+                        )}
+                      </span>
+                    </button>
+                  ))}
+                </Popover>
               </div>
             </Field>
 
@@ -681,7 +696,7 @@ export default function PlaygroundStudio() {
                   type="button"
                   role="tab"
                   aria-selected={tab === value}
-                  className={`tab ${tab === value ? "tab-active" : ""}`}
+                  className="tab"
                   onClick={() => setTab(value)}
                 >
                   {value === "response" ? "Response" : value === "raw" ? "Raw JSON" : "Request"}
@@ -699,9 +714,11 @@ export default function PlaygroundStudio() {
           </div>
 
           <div className="playground-meta">
-            <span className={`badge ${meta.status && meta.status >= 400 ? "bad" : meta.status ? "good" : ""}`}>
-              {meta.status ?? "—"}
-            </span>
+            {meta.status === null ? (
+              <span className="badge">idle</span>
+            ) : (
+              <span className={`badge ${meta.status >= 400 ? "bad" : "good"}`}>{meta.status}</span>
+            )}
             {meta.durationMs !== null && <span>{Math.round(meta.durationMs)} ms</span>}
             {meta.firstTokenMs !== null && <span>first token {Math.round(meta.firstTokenMs)} ms</span>}
             {meta.model && <span className="mono">{meta.model}</span>}

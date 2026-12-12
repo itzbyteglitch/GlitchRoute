@@ -50,7 +50,7 @@ describe("model-level failures", () => {
       random: () => 0,
       counters: {},
       excluded: [],
-      excludedModels: ["provider-a:gated-model"],
+      excludedModels: ["provider-a:ai:gated-model"],
       estimatedPromptTokens: 10,
     });
     expect(result.candidate?.upstreamModel).toBe("good-model");

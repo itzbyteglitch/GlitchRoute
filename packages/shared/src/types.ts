@@ -153,6 +153,8 @@ export interface Candidate {
   latencyEwmaMs?: number | null;
   /** Epoch ms until which this exact model is known to be unusable on this account. */
   modelBlockedUntil?: number | null;
+  /** Failures since the last success on this account, used to stop retrying a dead account. */
+  consecutiveFailures?: number;
   /** Rolling success ratio (0..1) from provider_health, null until there are samples. */
   successRate?: number | null;
   samples?: number;
@@ -173,8 +175,10 @@ export interface RoutingContext {
   /** Rotation counters provided by durable coordination. */
   counters: Record<string, number>;
   excluded: string[];
-  /** Model-level failures ("providerId:upstreamModel"): the account is fine, this model is not. */
+  /** Candidates already tried or known bad ("providerId:accountId:upstreamModel"). */
   excludedModels?: string[];
+  /** Candidates this request already attempted; guarantees no candidate is tried twice. */
+  attempted?: string[];
   /** Free-only route: paid and unknown-price candidates are never eligible, whatever the pool holds. */
   freeOnly?: boolean;
   estimatedPromptTokens: number;

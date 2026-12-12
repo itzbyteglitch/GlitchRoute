@@ -7,8 +7,9 @@ import {
   type Protocol,
 } from "@glitchroute/shared";
 import {
-  attemptBudget,
   backoffDelay,
+  classifyFailure,
+  FailoverWalk,
   cooldownFor,
   compressRequest,
   interpretWorkflow,
@@ -20,9 +21,6 @@ import {
   parseRetryAfter,
   resolveRoute,
   seededRandom,
-  selectCandidate,
-  shouldRetry,
-  stopReason,
   tokensSaved,
   type FailoverLimits,
   type RequestKind,
@@ -73,6 +71,7 @@ export interface CompletionInput {
 interface AttemptRecord {
   providerId: string;
   accountId: string;
+  model?: string;
   status: number;
   error?: string;
 }
@@ -96,8 +95,13 @@ export function rateLimitCooldown(response: Response, body = ""): number {
 
 /** Faults that belong to the account or the network, not to one model of it. */
 export function isAccountLevelFailure(error: GatewayError): boolean {
-  if ([401, 402, 403, 408, 429, 504].includes(error.providerStatus ?? 0)) return true;
-  return /timed out|timeout|fetch failed|network|connection|ECONN|socket/i.test(error.message);
+  return (
+    classifyFailure({
+      providerStatus: error.providerStatus ?? null,
+      message: error.message,
+      category: error.category,
+    }) === "account"
+  );
 }
 
 /**
@@ -236,58 +240,49 @@ export async function runCompletion(input: CompletionInput): Promise<Response> {
 
   const limits = await loadFailoverLimits(env);
   const counter = await nextCounter(env, `strategy:${route.strategy}:${requestedModel}`);
-  const excluded: string[] = [];
-  const excludedModels: string[] = [];
   const attempts: AttemptRecord[] = [];
   let lastError: GatewayError | null = null;
-  const attemptLimit = attemptBudget(route.candidates.length, limits);
-  const deadlineAt = started + limits.deadlineMs;
-  // Skipping a candidate (missing row, account in cooldown) must not spend a retry: the
-  // retries exist to try other providers, not to walk past accounts that are already out.
-  const maxSkips = route.candidates.length;
-  let attempt = 0;
-  let skips = 0;
   // Seeded from the rotation counter so a given request replays the same fallback order.
   const random = seededRandom(counter * 2654435761 + requestedModel.length);
-
-  while (attempt < attemptLimit && skips <= maxSkips) {
-    if (attempt > 0) {
-      const stop = stopReason({ attempts: attempt, budget: attemptLimit, deadlineAt, now: Date.now() });
-      if (stop === "deadline") break;
-    }
-    const selection = selectCandidate(route.candidates, {
+  const walk = new FailoverWalk({
+    candidates: route.candidates,
+    limits,
+    startedAt: started,
+    context: {
       strategy: route.strategy,
       requestedModel,
       stream: canonical.stream,
       requirements,
       random,
       counters: { [`${route.strategy}:${requestedModel}`]: counter },
-      excluded,
-      excludedModels,
       freeOnly: route.freeOnly === true,
       estimatedPromptTokens,
-    });
-    if (!selection.candidate) {
-      lastError ??= GatewayError.routing(selection.reason, { attempts });
+    },
+  });
+  const deadlineAt = started + limits.deadlineMs;
+
+  while (true) {
+    const candidate = walk.next();
+    if (!candidate) {
+      lastError ??= GatewayError.routing(walk.reason ?? "no candidate is currently eligible", {
+        attempts,
+      });
       break;
     }
-    const candidate = selection.candidate;
     const providerRow = await getProvider(env.DB, candidate.providerId);
     const accountRow = await getAccount(env.DB, candidate.accountId);
     if (!providerRow || !accountRow) {
-      excluded.push(candidate.accountId);
-      skips++;
+      walk.markSkip(candidate);
       continue;
     }
 
     const cooldownUntil = await getCooldown(env, candidate.providerId, candidate.accountId);
     if (cooldownUntil > Date.now()) {
-      excluded.push(candidate.accountId);
-      skips++;
+      walk.markSkip(candidate);
       continue;
     }
 
-    attempt++;
+    walk.markAttempt(candidate);
     const attemptStarted = Date.now();
     try {
       const definition = definitionForProvider(providerRow);
@@ -315,45 +310,40 @@ export async function runCompletion(input: CompletionInput): Promise<Response> {
         attempts.push({
           providerId: candidate.providerId,
           accountId: candidate.accountId,
+          model: candidate.upstreamModel,
           status: response.status,
           error: error.message,
         });
         lastError = error;
-        // Cool the account only for account-level faults (rate limit, bad credential, timeout).
-        // A 4xx or a model-specific 5xx from one model must not take every other model offline.
-        const accountAtFault = [401, 402, 403, 408, 429, 504].includes(response.status);
-        if (accountAtFault) {
+        const scope = classifyFailure({
+          providerStatus: response.status,
+          message: error.message,
+          category: error.category,
+        });
+        await Promise.all([
+          upsertHealth(env.DB, {
+            providerId: candidate.providerId,
+            accountId: candidate.accountId,
+            ok: false,
+            latencyMs: Date.now() - attemptStarted,
+          }),
+          scope === "model" ? rememberModelFault(env, candidate, response.status, error.message) : null,
+        ]);
+        walk.recordFailure(candidate, scope);
+        if (scope === "account") {
           const cooldownMs = rateLimitCooldown(response, text);
           await Promise.all([
             markAccountFailure(env.DB, candidate.accountId, Date.now() + cooldownMs),
             setCooldown(env, candidate.providerId, candidate.accountId, cooldownMs),
-            upsertHealth(env.DB, {
-              providerId: candidate.providerId,
-              accountId: candidate.accountId,
-              ok: false,
-              latencyMs: Date.now() - attemptStarted,
-            }),
           ]);
-        } else {
-          await Promise.all([
-            upsertHealth(env.DB, {
-              providerId: candidate.providerId,
-              accountId: candidate.accountId,
-              ok: false,
-              latencyMs: Date.now() - attemptStarted,
-            }),
-            rememberModelFault(env, candidate, response.status, error.message),
-          ]);
+          // A rate-limited account needs a moment before the next candidate is worth calling.
+          const wait = Math.min(
+            backoffDelay(walk.attemptCount, parseRetryAfter(response.headers.get("retry-after"))),
+            limits.backoffMs,
+            Math.max(0, deadlineAt - Date.now()),
+          );
+          if (wait > 0) await new Promise((resolve) => setTimeout(resolve, wait));
         }
-        if (!shouldRetry({ status: response.status }, attempt, attemptLimit)) break;
-        if (accountAtFault) excluded.push(candidate.accountId);
-        else excludedModels.push(`${candidate.providerId}:${candidate.upstreamModel}`);
-        const wait = Math.min(
-          backoffDelay(attempt, parseRetryAfter(response.headers.get("retry-after"))),
-          limits.backoffMs,
-          Math.max(0, deadlineAt - Date.now()),
-        );
-        if (wait > 0) await new Promise((resolve) => setTimeout(resolve, wait));
         continue;
       }
 
@@ -460,53 +450,53 @@ export async function runCompletion(input: CompletionInput): Promise<Response> {
       attempts.push({
         providerId: candidate.providerId,
         accountId: candidate.accountId,
+        model: candidate.upstreamModel,
         status: gatewayError.status,
         error: gatewayError.message,
       });
       lastError = gatewayError;
       // A model the account cannot serve (missing licence, unknown id) says nothing about the
-      // account, so cool only the account-level faults and drop the model for this request.
-      const accountLevel = isAccountLevelFailure(gatewayError);
-      if (accountLevel) {
+      // account, so cool only account-wide faults and drop just that model otherwise.
+      const scope = classifyFailure({
+        providerStatus: gatewayError.providerStatus ?? null,
+        message: gatewayError.message,
+        category: gatewayError.category,
+      });
+      walk.recordFailure(candidate, scope);
+      if (scope === "account") {
         const cooldownMs = cooldownFor((accountRow.backoff_level ?? 0) + 1);
         await Promise.all([
           markAccountFailure(env.DB, candidate.accountId, Date.now() + cooldownMs),
           setCooldown(env, candidate.providerId, candidate.accountId, cooldownMs),
         ]);
-      } else {
+      } else if (scope === "model") {
         await rememberModelFault(env, candidate, gatewayError.providerStatus ?? null, gatewayError.message);
       }
-      if (
-        !shouldRetry(
-          { status: gatewayError.status, retryable: gatewayError.retryable },
-          attempt,
-          attemptLimit,
-        )
-      ) {
-        break;
-      }
-      if (accountLevel) excluded.push(candidate.accountId);
-      else excludedModels.push(`${candidate.providerId}:${candidate.upstreamModel}`);
     }
   }
 
-  const exhausted = stopReason({ attempts: attempt, budget: attemptLimit, deadlineAt, now: Date.now() });
+  // A request-level rejection is the same everywhere: return it instead of pretending it was failover.
+  const exhausted =
+    walk.stop === "deadline" ? "deadline" : walk.stop === "request" ? undefined : "budget";
   const finalError =
     lastError && attempts.length > 0
       ? new GatewayError(
           lastError.category,
-          failoverMessage({
-            requestedModel,
-            budget: attemptLimit,
-            eligible: route.candidates.length,
-            tried: attempts.map((a) => ({
-              providerId: a.providerId,
-              providerName: route.candidates.find((c) => c.providerId === a.providerId)?.providerName,
-              message: a.error,
-            })),
-            stopReason: exhausted,
-            lastMessage: lastError.message,
-          }),
+          walk.stop === "request"
+            ? lastError.message
+            : failoverMessage({
+                requestedModel,
+                budget: walk.attemptLimit,
+                eligible: route.candidates.length,
+                tried: attempts.map((a) => ({
+                  providerId: a.providerId,
+                  providerName: route.candidates.find((c) => c.providerId === a.providerId)?.providerName,
+                  model: a.model,
+                  message: a.error,
+                })),
+                stopReason: exhausted,
+                lastMessage: lastError.message,
+              }),
           { providerStatus: lastError.providerStatus, retryable: lastError.retryable },
         )
       : (lastError ?? GatewayError.routing("No eligible provider account could serve this request"));

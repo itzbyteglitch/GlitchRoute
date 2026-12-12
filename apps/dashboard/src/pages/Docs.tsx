@@ -306,7 +306,7 @@ pnpm exec wrangler secret list`}
             <tr><td><code>budget.hard_stop</code></td><td>off</td><td>Refuse paid routing once the ceiling is hit</td></tr>
             <tr><td><code>health.probes_enabled</code></td><td>on</td><td>Five-minute credential probes</td></tr>
             <tr><td><code>routing.semantic</code></td><td>on</td><td>Intent classification for <code>auto</code></td></tr>
-            <tr><td><code>routing.max_attempts</code></td><td>4</td><td>Upstream calls one request may spend, 1-8</td></tr>
+            <tr><td><code>routing.max_attempts</code></td><td>0</td><td>Cap on upstream calls per request, 0-32. 0 walks every eligible candidate once</td></tr>
             <tr><td><code>routing.failover_deadline_ms</code></td><td>20000</td><td>No new attempt starts after this</td></tr>
             <tr><td><code>routing.retry_backoff_ms</code></td><td>500</td><td>Pause between attempts, 0-5000</td></tr>
             <tr><td><code>retention.usage_days</code></td><td>30</td><td>Usage row retention</td></tr>
@@ -627,16 +627,17 @@ curl ${BASE}/v1/models -H "Authorization: Bearer $GLITCH_KEY"`}
         </p>
         <h3>Failover</h3>
         <p>
-          The router picks the best eligible candidate, calls it, and on a retryable failure picks the
-          next one from the same ranked pool. A request never spends more attempts than it has
+          Failover happens per model on an account, not per provider. A profile resolves into every
+          eligible model across every connected account, and the router walks that ranked pool one
+          candidate at a time: the next model on the same provider is tried before the walk moves on,
+          and no candidate is ever called twice. A request never spends more attempts than it has
           candidates, so a model with a single candidate fails once and returns that error instead of
           retrying itself. Ordering is deterministic for a given rotation counter, so a replay of the
           same request follows the same path.
         </p>
         <ul>
-          <li>Only retryable outcomes fail over: 402 quota caps, 408, 409, 425, 429, 5xx and network faults.</li>
-          <li>Deterministic client errors (400, 404, 422 and friends) return immediately.</li>
-          <li>Cooldowns, spent quotas, exhausted models and the request's own failures leave the pool.</li>
+          <li>Every failure is classified: an account fault (401, 402, 408, 504, network, or a bare rate limit) removes that account's candidates, a model fault (licence gate, unknown id, 403 on one model, or a 429 that blames the model) removes only that model on that account, and a request fault (malformed body) stops the walk so the caller gets the real error.</li>
+          <li>Cooldowns, spent quotas, dead accounts, blocked models, already-attempted candidates and the request's own failures leave the pool.</li>
           <li>A model-level fault (missing licence, unknown model id, permission) drops that model, not the account, and is remembered in <code>model_health</code> for six hours so the next request does not pay for the same failure.</li>
           <li>Nothing fails over after the first streamed byte: the client owns the response by then.</li>
           <li>A free-only route never falls back to a paid or unknown-price model.</li>

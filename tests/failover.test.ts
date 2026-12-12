@@ -1,7 +1,9 @@
 import { describe, expect, it } from "vitest";
 import {
   FAILOVER_DEFAULTS,
+  MAX_CANDIDATES_PER_REQUEST,
   MODEL_BLOCK_MS,
+  classifyFailure,
   isDeterministicModelFailure,
   attemptBudget,
   failoverLimits,
@@ -30,7 +32,7 @@ describe("failover limits", () => {
       "routing.failover_deadline_ms": "10",
       "routing.retry_backoff_ms": "999999",
     });
-    expect(absurd.maxAttempts).toBe(8);
+    expect(absurd.maxAttempts).toBe(32);
     expect(absurd.deadlineMs).toBe(1000);
     expect(absurd.backoffMs).toBe(5000);
   });
@@ -39,12 +41,19 @@ describe("failover limits", () => {
     expect(failoverLimits({ "routing.max_attempts": "many" })).toEqual(FAILOVER_DEFAULTS);
   });
 
-  it("never spends more attempts than there are candidates", () => {
+  it("walks the whole pool once by default", () => {
     const limits = failoverLimits({});
     expect(attemptBudget(1, limits)).toBe(1);
     expect(attemptBudget(3, limits)).toBe(3);
-    expect(attemptBudget(10, limits)).toBe(limits.maxAttempts);
+    expect(attemptBudget(10, limits)).toBe(10);
     expect(attemptBudget(0, limits)).toBe(0);
+    expect(attemptBudget(500, limits)).toBe(MAX_CANDIDATES_PER_REQUEST);
+  });
+
+  it("honours an operator cap below the pool size", () => {
+    const limits = failoverLimits({ "routing.max_attempts": "2" });
+    expect(attemptBudget(10, limits)).toBe(2);
+    expect(attemptBudget(1, limits)).toBe(1);
   });
 
   it("stops on budget and on the deadline", () => {
@@ -74,6 +83,45 @@ describe("deterministic model faults", () => {
 
   it("blocks for six hours", () => {
     expect(MODEL_BLOCK_MS).toBe(6 * 60 * 60 * 1000);
+  });
+});
+
+describe("failure scope", () => {
+  it("keeps an account when only one model is rate limited upstream", () => {
+    expect(
+      classifyFailure({
+        providerStatus: 429,
+        message:
+          "google/gemma-4-26b-a4b-it:free is temporarily rate-limited upstream. Please retry shortly, or add your own provider key to use your own limits",
+      }),
+    ).toBe("model");
+  });
+
+  it("cools the account for a plain rate limit", () => {
+    expect(classifyFailure({ providerStatus: 429, message: "Rate limit exceeded" })).toBe("account");
+    expect(classifyFailure({ providerStatus: 429, message: "slow down" })).toBe("account");
+  });
+
+  it("splits credentials from per-model permissions on 403", () => {
+    expect(classifyFailure({ providerStatus: 403, message: "Invalid API key provided" })).toBe("account");
+    expect(classifyFailure({ providerStatus: 403, message: "Model not available for your organisation" })).toBe(
+      "model",
+    );
+  });
+
+  it("stops on a payload every provider would reject", () => {
+    expect(classifyFailure({ providerStatus: 400, message: "Invalid JSON body: unexpected token" })).toBe(
+      "request",
+    );
+  });
+
+  it("treats a model-specific 400 as a model fault", () => {
+    expect(classifyFailure({ providerStatus: 400, message: "max_tokens exceeds model limit" })).toBe("model");
+  });
+
+  it("treats timeouts and network errors as account faults", () => {
+    expect(classifyFailure({ message: "Provider request timed out" })).toBe("account");
+    expect(classifyFailure({ message: "fetch failed: ECONNRESET" })).toBe("account");
   });
 });
 

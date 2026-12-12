@@ -487,7 +487,7 @@ export async function loadRoutingInput(db: D1Database) {
     listCombos(db),
     all<Record<string, unknown>>(
       db.prepare(
-        "SELECT provider_id, account_id, success_count, failure_count, latency_ewma_ms FROM provider_health",
+        "SELECT provider_id, account_id, success_count, failure_count, latency_ewma_ms, consecutive_failures FROM provider_health",
       ),
     ),
     all<Record<string, unknown>>(
@@ -509,6 +509,7 @@ export async function loadRoutingInput(db: D1Database) {
         success: num(row.success_count),
         failure: num(row.failure_count),
         latencyEwma: row.latency_ewma_ms == null ? null : num(row.latency_ewma_ms),
+        consecutiveFailures: num(row.consecutive_failures),
       },
     ]),
   );
@@ -559,6 +560,7 @@ export async function loadRoutingInput(db: D1Database) {
     cacheHitRate: a.cache_hit_rate == null ? null : num(a.cache_hit_rate),
     successRate: observed && samples > 0 ? observed.success / samples : null,
     samples,
+    consecutiveFailures: observed?.consecutiveFailures ?? 0,
     latencyEwmaMs: observed?.latencyEwma ?? null,
     modelPolicy: {
       mode: normalizeModelMode(a.model_mode),

@@ -93,7 +93,7 @@ export default function Settings({ onStatusChange }: { onStatusChange: () => Pro
     budgetWebhook !== (data?.settings.budgetAlertWebhook ?? "") ||
     probesEnabled !== data?.settings.probesEnabled ||
     semanticRouting !== data?.settings.semanticRouting ||
-    failoverAttempts !== String(data?.settings.failoverMaxAttempts ?? 4) ||
+    failoverAttempts !== String(data?.settings.failoverMaxAttempts ?? 0) ||
     failoverDeadline !== String(data?.settings.failoverDeadlineMs ?? 20000) ||
     failoverBackoff !== String(data?.settings.failoverBackoffMs ?? 500);
 
@@ -246,8 +246,8 @@ export default function Settings({ onStatusChange }: { onStatusChange: () => Pro
         >
           <div className="stack">
             <div className="grid cols-3">
-              <Field label="Max attempts" hint="Upstream calls per request, 1-8">
-                <input className="input" type="number" min={1} max={8} value={failoverAttempts} onChange={(e) => setFailoverAttempts(e.target.value)} />
+              <Field label="Max attempts" hint="Upstream calls per request, 0 = try every candidate">
+                <input className="input" type="number" min={0} max={32} value={failoverAttempts} onChange={(e) => setFailoverAttempts(e.target.value)} />
               </Field>
               <Field label="Deadline (ms)" hint="No new attempt starts after this">
                 <input className="input" type="number" min={1000} max={120000} step={1000} value={failoverDeadline} onChange={(e) => setFailoverDeadline(e.target.value)} />
@@ -257,8 +257,10 @@ export default function Settings({ onStatusChange }: { onStatusChange: () => Pro
               </Field>
             </div>
             <p className="muted" style={{ margin: 0, fontSize: 12 }}>
-              A request never spends more attempts than it has eligible candidates, so a model with one
-              candidate fails once and returns the upstream error instead of retrying itself.
+              Failover is per model on an account, so one provider with six models offers six chances.
+              Leave attempts at 0 to walk every eligible candidate once; the deadline is the hard stop.
+              A request never spends more attempts than it has candidates, so a model with one candidate
+              fails once instead of retrying itself.
             </p>
             <div className="row right">
               <Button variant="primary" onClick={() => void save()} disabled={busy || !dirty}>

@@ -6,6 +6,7 @@ export * from "./account-models";
 export * from "./combo";
 export * from "./retry";
 export * from "./failover";
+export * from "./walk";
 export * from "./compress";
 export * from "./semantic";
 export * from "./workflow";

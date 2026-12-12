@@ -410,7 +410,7 @@ export async function handleCatalogRoutes(
         budgetAlertWebhook: settings["budget.alert_webhook"] ?? null,
         probesEnabled: settings["health.probes_enabled"] !== "false",
         semanticRouting: settings["routing.semantic"] !== "false",
-        failoverMaxAttempts: Number(settings["routing.max_attempts"] ?? 4),
+        failoverMaxAttempts: Number(settings["routing.max_attempts"] ?? 0),
         failoverDeadlineMs: Number(settings["routing.failover_deadline_ms"] ?? 20_000),
         failoverBackoffMs: Number(settings["routing.retry_backoff_ms"] ?? 500),
       },
@@ -469,7 +469,7 @@ export async function handleCatalogRoutes(
     if (body.semanticRouting !== undefined) {
       updates["routing.semantic"] = body.semanticRouting ? "true" : "false";
     }
-    const maxAttempts = optionalNumber(body.failoverMaxAttempts, "failoverMaxAttempts", 1, 8);
+    const maxAttempts = optionalNumber(body.failoverMaxAttempts, "failoverMaxAttempts", 0, 32);
     if (maxAttempts !== undefined) updates["routing.max_attempts"] = String(maxAttempts);
     const failoverDeadline = optionalNumber(body.failoverDeadlineMs, "failoverDeadlineMs", 1_000, 120_000);
     if (failoverDeadline !== undefined) updates["routing.failover_deadline_ms"] = String(failoverDeadline);

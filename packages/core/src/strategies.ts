@@ -1,5 +1,6 @@
 import type { Candidate, RoutingContext, SelectionResult } from "@glitchroute/shared";
 import { isFreeEligible } from "./eligibility";
+import { candidateKey } from "./failover";
 import {
   compareByScore,
   compareP2C,
@@ -40,7 +41,7 @@ function deckOrder(pool: Candidate[], seed: number): Candidate[] {
   const ordered = [...pool].sort(byPriority);
   const keyed = ordered.map((c, i) => {
     let h = 2166136261 ^ seed;
-    const s = `${c.providerId}:${c.accountId}:${c.model}:${i}`;
+    const s = `${candidateKey(c)}:${i}`;
     for (let k = 0; k < s.length; k++) {
       h ^= s.charCodeAt(k);
       h = Math.imul(h, 16777619);
@@ -152,10 +153,10 @@ function resolveStrategy(candidates: Candidate[], ctx: RoutingContext): Candidat
       const votes = new Map<string, number>();
       for (const axis of axes) {
         const best = [...pool].sort((a, b) => axis(b) - axis(a))[0];
-        if (best) votes.set(best.accountId, (votes.get(best.accountId) ?? 0) + 1);
+        if (best) votes.set(candidateKey(best), (votes.get(candidateKey(best)) ?? 0) + 1);
       }
       return [...pool].sort((a, b) => {
-        const voteDiff = (votes.get(b.accountId) ?? 0) - (votes.get(a.accountId) ?? 0);
+        const voteDiff = (votes.get(candidateKey(b)) ?? 0) - (votes.get(candidateKey(a)) ?? 0);
         if (voteDiff !== 0) return voteDiff;
         return compareByScore(a, b);
       })[0]!;
@@ -194,10 +195,19 @@ function resolveStrategy(candidates: Candidate[], ctx: RoutingContext): Candidat
   }
 }
 
+/**
+ * An account that keeps failing is skipped until a probe or a success revives it. One failure is
+ * not enough: a single 429 should not strand an account, only a run of them.
+ */
+function isDeadAccount(c: Candidate): boolean {
+  return c.healthy === false && (c.consecutiveFailures ?? 0) >= 3;
+}
+
 export function selectCandidate(candidates: Candidate[], ctx: RoutingContext): SelectionResult {
   const considered = candidates.length;
   const excluded = new Set(ctx.excluded);
   const excludedModels = new Set(ctx.excludedModels ?? []);
+  const attempted = new Set(ctx.attempted ?? []);
   /** Tell the caller why the pool is empty, and when it reopens, instead of leaving them to guess. */
   function emptyPoolReason(pool: Candidate[], excludedCount: number): string {
     const now = Date.now();
@@ -217,6 +227,9 @@ export function selectCandidate(candidates: Candidate[], ctx: RoutingContext): S
     if (pool.length > 0 && pool.every(quotaExhausted)) {
       return "every candidate for this model has spent its quota; raise the quota or wait for the reset window";
     }
+    if (pool.length > 0 && pool.every(isDeadAccount)) {
+      return "every account for this model is failing repeatedly; the next health probe decides when it returns";
+    }
     if (excludedCount > 0) {
       return `all ${excludedCount} candidate(s) were excluded after failing in this request`;
     }
@@ -231,10 +244,12 @@ export function selectCandidate(candidates: Candidate[], ctx: RoutingContext): S
       (c.cooldownUntil == null || c.cooldownUntil <= Date.now()) &&
       !quotaExhausted(c) &&
       !(c.modelBlockedUntil != null && c.modelBlockedUntil > Date.now()) &&
+      !isDeadAccount(c) &&
       (!ctx.freeOnly ||
         isFreeEligible({ freeTier: c.freeTier ?? null, freeConfidence: c.freeConfidence ?? "unknown" })) &&
       !excluded.has(c.accountId) &&
-      !excludedModels.has(`${c.providerId}:${c.upstreamModel}`),
+      !excludedModels.has(candidateKey(c)) &&
+      !attempted.has(candidateKey(c)),
   );
   if (eligible.length === 0) {
     return {

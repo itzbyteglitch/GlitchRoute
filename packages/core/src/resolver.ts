@@ -58,6 +58,7 @@ export interface AccountRecord {
   /** Rolling success ratio from provider_health; null until there are samples. */
   successRate?: number | null;
   samples?: number;
+  consecutiveFailures?: number;
   latencyEwmaMs?: number | null;
   modelPolicy?: AccountModelPolicy;
 }
@@ -136,6 +137,7 @@ function toCandidate(
     latencyEwmaMs: account.latencyEwmaMs ?? null,
     successRate: account.successRate ?? null,
     samples: account.samples ?? 0,
+    consecutiveFailures: account.consecutiveFailures ?? 0,
     cacheHitRate: account.cacheHitRate,
     freeTier: model.freeTier ?? null,
     freeConfidence: model.freeConfidence ?? "unknown",

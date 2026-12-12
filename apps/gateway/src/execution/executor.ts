@@ -71,13 +71,22 @@ const DEFAULT_STRATEGY_KEY = "routing.default_strategy";
 const DEFAULT_MAX_TOKENS = 2048;
 
 /** Rate limits clear fast, and providers usually tell us when: never sit out the full backoff. */
-function rateLimitCooldown(response: Response): number {
+export function rateLimitCooldown(response: Response, body = ""): number {
   const retryAfter = parseRetryAfter(response.headers.get("retry-after"));
   if (retryAfter) return Math.min(retryAfter, 60_000);
+  // A per-day cap (free tiers do this) does not clear in seconds, so a short cooldown just
+  // sends the next requests back into the same wall.
+  if (response.status === 429 && /per day|a day|daily/i.test(body)) return 900_000;
   if (response.status === 429) return 10_000;
   // A quota cap (402) is a daily or monthly ceiling, so a short cooldown just burns retries.
   if (response.status === 402) return 300_000;
   return 15_000;
+}
+
+/** Faults that belong to the account or the network, not to one model of it. */
+export function isAccountLevelFailure(error: GatewayError): boolean {
+  if ([401, 402, 403, 408, 429, 504].includes(error.providerStatus ?? 0)) return true;
+  return /timed out|timeout|fetch failed|network|connection|ECONN|socket/i.test(error.message);
 }
 
 export async function planRoute(
@@ -183,11 +192,17 @@ export async function runCompletion(input: CompletionInput): Promise<Response> {
 
   const counter = await nextCounter(env, `strategy:${route.strategy}:${requestedModel}`);
   const excluded: string[] = [];
+  const excludedModels: string[] = [];
   const attempts: AttemptRecord[] = [];
   let lastError: GatewayError | null = null;
   const maxAttempts = Math.min(4, route.candidates.length + 1);
+  // Skipping a candidate (missing row, account in cooldown) must not spend a retry: the
+  // retries exist to try other providers, not to walk past accounts that are already out.
+  const maxSkips = route.candidates.length;
+  let attempt = 0;
+  let skips = 0;
 
-  for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+  while (attempt < maxAttempts && skips <= maxSkips) {
     const selection = selectCandidate(route.candidates, {
       strategy: route.strategy,
       requestedModel,
@@ -196,6 +211,7 @@ export async function runCompletion(input: CompletionInput): Promise<Response> {
       random: Math.random,
       counters: { [`${route.strategy}:${requestedModel}`]: counter },
       excluded,
+      excludedModels,
       estimatedPromptTokens,
     });
     if (!selection.candidate) {
@@ -207,15 +223,18 @@ export async function runCompletion(input: CompletionInput): Promise<Response> {
     const accountRow = await getAccount(env.DB, candidate.accountId);
     if (!providerRow || !accountRow) {
       excluded.push(candidate.accountId);
+      skips++;
       continue;
     }
 
     const cooldownUntil = await getCooldown(env, candidate.providerId, candidate.accountId);
     if (cooldownUntil > Date.now()) {
       excluded.push(candidate.accountId);
+      skips++;
       continue;
     }
 
+    attempt++;
     const attemptStarted = Date.now();
     try {
       const definition = definitionForProvider(providerRow);
@@ -249,9 +268,9 @@ export async function runCompletion(input: CompletionInput): Promise<Response> {
         lastError = error;
         // Cool the account only for account-level faults (rate limit, bad credential, timeout).
         // A 4xx or a model-specific 5xx from one model must not take every other model offline.
-        const accountAtFault = [401, 403, 408, 429, 504].includes(response.status);
+        const accountAtFault = [401, 402, 403, 408, 429, 504].includes(response.status);
         if (accountAtFault) {
-          const cooldownMs = rateLimitCooldown(response);
+          const cooldownMs = rateLimitCooldown(response, text);
           await Promise.all([
             markAccountFailure(env.DB, candidate.accountId, Date.now() + cooldownMs),
             setCooldown(env, candidate.providerId, candidate.accountId, cooldownMs),
@@ -271,7 +290,8 @@ export async function runCompletion(input: CompletionInput): Promise<Response> {
           });
         }
         if (!shouldRetry({ status: response.status }, attempt, maxAttempts)) break;
-        excluded.push(candidate.accountId);
+        if (accountAtFault) excluded.push(candidate.accountId);
+        else excludedModels.push(`${candidate.providerId}:${candidate.upstreamModel}`);
         await new Promise((resolve) =>
           setTimeout(
             resolve,
@@ -381,11 +401,16 @@ export async function runCompletion(input: CompletionInput): Promise<Response> {
         error: gatewayError.message,
       });
       lastError = gatewayError;
-      const cooldownMs = cooldownFor((accountRow.backoff_level ?? 0) + 1);
-      await Promise.all([
-        markAccountFailure(env.DB, candidate.accountId, Date.now() + cooldownMs),
-        setCooldown(env, candidate.providerId, candidate.accountId, cooldownMs),
-      ]);
+      // A model the account cannot serve (missing licence, unknown id) says nothing about the
+      // account, so cool only the account-level faults and drop the model for this request.
+      const accountLevel = isAccountLevelFailure(gatewayError);
+      if (accountLevel) {
+        const cooldownMs = cooldownFor((accountRow.backoff_level ?? 0) + 1);
+        await Promise.all([
+          markAccountFailure(env.DB, candidate.accountId, Date.now() + cooldownMs),
+          setCooldown(env, candidate.providerId, candidate.accountId, cooldownMs),
+        ]);
+      }
       if (
         !shouldRetry(
           { status: gatewayError.status, retryable: gatewayError.retryable },
@@ -395,7 +420,8 @@ export async function runCompletion(input: CompletionInput): Promise<Response> {
       ) {
         break;
       }
-      excluded.push(candidate.accountId);
+      if (accountLevel) excluded.push(candidate.accountId);
+      else excludedModels.push(`${candidate.providerId}:${candidate.upstreamModel}`);
     }
   }
 

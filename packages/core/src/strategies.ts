@@ -197,6 +197,7 @@ function resolveStrategy(candidates: Candidate[], ctx: RoutingContext): Candidat
 export function selectCandidate(candidates: Candidate[], ctx: RoutingContext): SelectionResult {
   const considered = candidates.length;
   const excluded = new Set(ctx.excluded);
+  const excludedModels = new Set(ctx.excludedModels ?? []);
   /** Tell the caller when the pool reopens instead of leaving them to guess. */
 function coolingDownReason(candidates: Candidate[], excludedCount: number): string {
   const now = Date.now();
@@ -218,7 +219,9 @@ function coolingDownReason(candidates: Candidate[], excludedCount: number): stri
   // single rate limit until something else probed it.
   const eligible = candidates.filter(
     (c) =>
-      (c.cooldownUntil == null || c.cooldownUntil <= Date.now()) && !excluded.has(c.accountId),
+      (c.cooldownUntil == null || c.cooldownUntil <= Date.now()) &&
+      !excluded.has(c.accountId) &&
+      !excludedModels.has(`${c.providerId}:${c.upstreamModel}`),
   );
   if (eligible.length === 0) {
     return {

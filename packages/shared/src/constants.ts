@@ -150,7 +150,8 @@ export const CAPABILITY_LABELS: Array<keyof ModelCapabilities> = [
   "imageGeneration",
 ];
 
-export const RETRYABLE_STATUS = new Set([408, 409, 425, 429, 500, 502, 503, 504, 529]);
+// 402 is a provider-side quota cap: the account is out, but another account can still serve it.
+export const RETRYABLE_STATUS = new Set([402, 408, 409, 425, 429, 500, 502, 503, 504, 529]);
 
 export const DEFAULT_RETRY_POLICY = {
   maxAttempts: 3,

@@ -164,6 +164,8 @@ export interface RoutingContext {
   /** Rotation counters provided by durable coordination. */
   counters: Record<string, number>;
   excluded: string[];
+  /** Model-level failures ("providerId:upstreamModel"): the account is fine, this model is not. */
+  excludedModels?: string[];
   estimatedPromptTokens: number;
 }
 

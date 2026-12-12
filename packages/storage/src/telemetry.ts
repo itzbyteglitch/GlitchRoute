@@ -249,6 +249,9 @@ export async function analytics(db: D1Database, days = 14) {
   return { daily, byProvider, byModel, byKey };
 }
 
+/** Weight of the newest sample in the latency average: recent behaviour should move the number. */
+const LATENCY_EWMA_ALPHA = 0.3;
+
 export async function upsertHealth(
   db: D1Database,
   input: { providerId: string; accountId: string; ok: boolean; latencyMs: number },
@@ -260,15 +263,27 @@ export async function upsertHealth(
       .bind(input.providerId, input.accountId),
   );
   const failures = input.ok ? 0 : num(existing?.consecutive_failures) + 1;
+  const previousEwma = existing?.latency_ewma_ms == null ? null : num(existing.latency_ewma_ms);
+  // Only successful calls say anything about how fast an account is: a fast rejection is not latency.
+  const ewma =
+    input.ok && input.latencyMs > 0
+      ? previousEwma == null
+        ? Math.round(input.latencyMs)
+        : Math.round(previousEwma * (1 - LATENCY_EWMA_ALPHA) + input.latencyMs * LATENCY_EWMA_ALPHA)
+      : previousEwma;
   await db
     .prepare(
-      `INSERT INTO provider_health (provider_id, account_id, status, consecutive_failures, last_success_at, last_failure_at, latency_ms, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+      `INSERT INTO provider_health (provider_id, account_id, status, consecutive_failures, last_success_at, last_failure_at, latency_ms, success_count, failure_count, latency_ewma_ms, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
        ON CONFLICT(provider_id, account_id) DO UPDATE SET
          status = excluded.status, consecutive_failures = excluded.consecutive_failures,
          last_success_at = COALESCE(excluded.last_success_at, provider_health.last_success_at),
          last_failure_at = COALESCE(excluded.last_failure_at, provider_health.last_failure_at),
-         latency_ms = excluded.latency_ms, updated_at = excluded.updated_at`,
+         latency_ms = excluded.latency_ms,
+         success_count = provider_health.success_count + excluded.success_count,
+         failure_count = provider_health.failure_count + excluded.failure_count,
+         latency_ewma_ms = COALESCE(excluded.latency_ewma_ms, provider_health.latency_ewma_ms),
+         updated_at = excluded.updated_at`,
     )
     .bind(
       input.providerId,
@@ -278,6 +293,9 @@ export async function upsertHealth(
       input.ok ? ts : null,
       input.ok ? null : ts,
       Math.round(input.latencyMs),
+      input.ok ? 1 : 0,
+      input.ok ? 0 : 1,
+      ewma,
       ts,
     )
     .run();

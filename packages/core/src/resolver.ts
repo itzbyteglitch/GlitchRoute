@@ -32,6 +32,8 @@ export interface ModelRecord {
   enabled: boolean;
   freeTier?: boolean | null;
   freeConfidence?: FreeConfidence;
+  /** False when the provider publishes no price and 0 is a placeholder, not a real zero. */
+  pricingKnown?: boolean;
 }
 
 export interface AccountRecord {
@@ -53,6 +55,10 @@ export interface AccountRecord {
   cooldownUntil: number | null;
   latencyMs: number | null;
   cacheHitRate: number | null;
+  /** Rolling success ratio from provider_health; null until there are samples. */
+  successRate?: number | null;
+  samples?: number;
+  latencyEwmaMs?: number | null;
   modelPolicy?: AccountModelPolicy;
 }
 
@@ -78,12 +84,16 @@ export interface ResolveInput {
   modelStrategies?: Record<string, RoutingStrategy>;
   estimatedPromptTokens?: number;
   requirements?: Partial<ModelCapabilities> & { minContextTokens?: number };
+  /** "providerId:accountId:modelId" -> epoch ms until which that model is unusable there. */
+  blockedModels?: Map<string, number>;
 }
 
 export interface ResolvedRoute {
   kind: "model" | "combo" | "auto" | "profile" | "workflow";
   label: string;
   strategy: RoutingStrategy;
+  /** The route promised free-only service, so no paid or unknown-price candidate may be used. */
+  freeOnly?: boolean;
   candidates: Candidate[];
   aliasNote?: string;
 }
@@ -98,6 +108,7 @@ function toCandidate(
   model: ModelRecord,
   account: AccountRecord,
   requestedModel: string,
+  blockedModels?: Map<string, number>,
 ): Candidate {
   return {
     providerId: provider.id,
@@ -122,9 +133,14 @@ function toCandidate(
     healthy: account.healthy && account.enabled && provider.enabled && model.enabled,
     cooldownUntil: account.cooldownUntil,
     latencyMs: account.latencyMs,
+    latencyEwmaMs: account.latencyEwmaMs ?? null,
+    successRate: account.successRate ?? null,
+    samples: account.samples ?? 0,
     cacheHitRate: account.cacheHitRate,
     freeTier: model.freeTier ?? null,
     freeConfidence: model.freeConfidence ?? "unknown",
+    pricingKnown: model.pricingKnown !== false,
+    modelBlockedUntil: blockedModels?.get(`${provider.id}:${account.id}:${model.modelId}`) ?? null,
   };
 }
 
@@ -164,7 +180,7 @@ export function buildCandidates(
     };
     for (const account of accountsFor(input.accounts, provider.id)) {
       if (!allowsModel(account.modelPolicy ?? DEFAULT_ACCOUNT_MODEL_POLICY, policyModel)) continue;
-      out.push(toCandidate(provider, model, account, input.requestedModel));
+      out.push(toCandidate(provider, model, account, input.requestedModel, input.blockedModels));
     }
   }
   return out;
@@ -230,6 +246,7 @@ export function resolveRoute(input: ResolveInput): ResolvedRoute {
       kind: profile ? "profile" : "auto",
       label: requested,
       strategy,
+      freeOnly: filter === "free",
       candidates,
       aliasNote: emptyNote ?? profile?.summary ?? alias?.note,
     };

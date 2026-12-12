@@ -306,6 +306,9 @@ pnpm exec wrangler secret list`}
             <tr><td><code>budget.hard_stop</code></td><td>off</td><td>Refuse paid routing once the ceiling is hit</td></tr>
             <tr><td><code>health.probes_enabled</code></td><td>on</td><td>Five-minute credential probes</td></tr>
             <tr><td><code>routing.semantic</code></td><td>on</td><td>Intent classification for <code>auto</code></td></tr>
+            <tr><td><code>routing.max_attempts</code></td><td>4</td><td>Upstream calls one request may spend, 1-8</td></tr>
+            <tr><td><code>routing.failover_deadline_ms</code></td><td>20000</td><td>No new attempt starts after this</td></tr>
+            <tr><td><code>routing.retry_backoff_ms</code></td><td>500</td><td>Pause between attempts, 0-5000</td></tr>
             <tr><td><code>retention.usage_days</code></td><td>30</td><td>Usage row retention</td></tr>
             <tr><td><code>retention.log_days</code></td><td>14</td><td>Request log retention</td></tr>
           </tbody>
@@ -326,6 +329,7 @@ pnpm exec wrangler secret list`}
           <tbody>
             <tr><td><code>providers</code></td><td>Upstream definitions and base URLs</td></tr>
             <tr><td><code>provider_accounts</code></td><td>Credentials, quotas, cooldowns, health</td></tr>
+            <tr><td><code>model_health</code></td><td>Models an account cannot serve, with an expiry</td></tr>
             <tr><td><code>models</code></td><td>Catalogue with capabilities and per-million pricing</td></tr>
             <tr><td><code>combos</code></td><td>Named groups of models published as one id</td></tr>
             <tr><td><code>api_keys</code></td><td>Hashed <code>sk_gr_</code> keys, quotas, restrictions</td></tr>
@@ -621,11 +625,34 @@ curl ${BASE}/v1/models -H "Authorization: Bearer $GLITCH_KEY"`}
           <code> x-glitchroute-intent</code> and biases the score. If the AI binding is unavailable the
           router falls back to the rule-based aliases.
         </p>
-        <h3>Retries</h3>
+        <h3>Failover</h3>
         <p>
-          Up to four attempts across distinct candidates, exponential backoff with jitter, and
-          <code> retry-after</code> honoured. Deterministic 4xx responses are not retried — they are
-          returned to the caller.
+          The router picks the best eligible candidate, calls it, and on a retryable failure picks the
+          next one from the same ranked pool. A request never spends more attempts than it has
+          candidates, so a model with a single candidate fails once and returns that error instead of
+          retrying itself. Ordering is deterministic for a given rotation counter, so a replay of the
+          same request follows the same path.
+        </p>
+        <ul>
+          <li>Only retryable outcomes fail over: 402 quota caps, 408, 409, 425, 429, 5xx and network faults.</li>
+          <li>Deterministic client errors (400, 404, 422 and friends) return immediately.</li>
+          <li>Cooldowns, spent quotas, exhausted models and the request's own failures leave the pool.</li>
+          <li>A model-level fault (missing licence, unknown model id, permission) drops that model, not the account, and is remembered in <code>model_health</code> for six hours so the next request does not pay for the same failure.</li>
+          <li>Nothing fails over after the first streamed byte: the client owns the response by then.</li>
+          <li>A free-only route never falls back to a paid or unknown-price model.</li>
+        </ul>
+        <p>
+          Three settings bound the walk: <code>routing.max_attempts</code>,
+          <code> routing.failover_deadline_ms</code> and <code>routing.retry_backoff_ms</code>. They
+          are edited on the Settings page and read on every request.
+        </p>
+        <h3>Retries and reliability</h3>
+        <p>
+          Backoff honours <code>retry-after</code> and never waits past the failover deadline. Each
+          call updates <code>provider_health</code> with a rolling success ratio and an EWMA of
+          successful latency; both feed the <code>auto</code> score, so an account that keeps failing
+          loses to one that keeps working even when it is cheaper. Unknown prices score as expensive
+          rather than free.
         </p>
         <Note title="Where to change it">
           Settings holds the default strategy. Per-model and per-provider overrides live in Routing

@@ -1,11 +1,13 @@
 import type { Candidate, RoutingContext, SelectionResult } from "@glitchroute/shared";
+import { isFreeEligible } from "./eligibility";
 import {
-  blendedCost,
   compareByScore,
   compareP2C,
   healthScore,
-  latencyScore,
+  knownCost,
   lastUsedMs,
+  latencyScore,
+  quotaExhausted,
   remainingQuota,
   remainingQuotaFraction,
   resetAtMs,
@@ -81,9 +83,7 @@ function resolveStrategy(candidates: Candidate[], ctx: RoutingContext): Candidat
     case "strict-random":
       return deckOrder(pool, counter)[0]!;
     case "cost-optimized":
-      return [...pool].sort(
-        (a, b) => blendedCost(a) - blendedCost(b) || byPriority(a, b),
-      )[0]!;
+      return [...pool].sort((a, b) => knownCost(a) - knownCost(b) || byPriority(a, b))[0]!;
     case "quota-weighted": {
       const weightedPool = [...pool].sort((a, b) => remainingQuotaFraction(b) - remainingQuotaFraction(a));
       return pickWeighted(weightedPool, ctx.random);
@@ -116,7 +116,7 @@ function resolveStrategy(candidates: Candidate[], ctx: RoutingContext): Candidat
       const fitting = pool.filter((c) => c.contextTokens >= needed);
       const usable = fitting.length > 0 ? fitting : pool;
       return [...usable].sort(
-        (a, b) => a.contextTokens - b.contextTokens || blendedCost(a) - blendedCost(b),
+        (a, b) => a.contextTokens - b.contextTokens || knownCost(a) - knownCost(b),
       )[0]!;
     }
     case "context-relay":
@@ -127,7 +127,7 @@ function resolveStrategy(candidates: Candidate[], ctx: RoutingContext): Candidat
       return [...pool].sort((a, b) => {
         const cacheDiff = (b.cacheHitRate ?? 0) - (a.cacheHitRate ?? 0);
         if (Math.abs(cacheDiff) > 1e-9) return cacheDiff;
-        return blendedCost(a) - blendedCost(b) || byPriority(a, b);
+        return knownCost(a) - knownCost(b) || byPriority(a, b);
       })[0]!;
     case "lkgp":
       return [...pool].sort((a, b) => {
@@ -145,7 +145,7 @@ function resolveStrategy(candidates: Candidate[], ctx: RoutingContext): Candidat
       // Fusion blends the top-scoring candidates from independent axes and takes the winner.
       const axes: Array<(c: Candidate) => number> = [
         (c) => healthScore(c),
-        (c) => 1 / (1 + blendedCost(c)),
+        (c) => 1 / (1 + knownCost(c)),
         (c) => latencyScore(c),
         (c) => remainingQuotaFraction(c),
       ];
@@ -198,21 +198,30 @@ export function selectCandidate(candidates: Candidate[], ctx: RoutingContext): S
   const considered = candidates.length;
   const excluded = new Set(ctx.excluded);
   const excludedModels = new Set(ctx.excludedModels ?? []);
-  /** Tell the caller when the pool reopens instead of leaving them to guess. */
-function coolingDownReason(candidates: Candidate[], excludedCount: number): string {
-  const now = Date.now();
-  const reopening = candidates
-    .map((candidate) => candidate.cooldownUntil ?? 0)
-    .filter((until) => until > now)
-    .sort((a, b) => a - b)[0];
-  if (!reopening) {
-    return excludedCount > 0
-      ? `all ${excludedCount} candidate(s) were excluded after failing in this request`
-      : "no candidate is currently eligible";
+  /** Tell the caller why the pool is empty, and when it reopens, instead of leaving them to guess. */
+  function emptyPoolReason(pool: Candidate[], excludedCount: number): string {
+    const now = Date.now();
+    const free = (c: Candidate) =>
+      isFreeEligible({ freeTier: c.freeTier ?? null, freeConfidence: c.freeConfidence ?? "unknown" });
+    if (ctx.freeOnly && !pool.some(free)) {
+      return "no model with confirmed free eligibility is available for this route; it never falls back to a paid or unknown-price model";
+    }
+    const reopening = pool
+      .map((candidate) => candidate.cooldownUntil ?? 0)
+      .filter((until) => until > now)
+      .sort((a, b) => a - b)[0];
+    if (reopening) {
+      const seconds = Math.max(1, Math.ceil((reopening - now) / 1000));
+      return `every candidate for this model is cooling down after an upstream rate limit; retry in ${seconds}s`;
+    }
+    if (pool.length > 0 && pool.every(quotaExhausted)) {
+      return "every candidate for this model has spent its quota; raise the quota or wait for the reset window";
+    }
+    if (excludedCount > 0) {
+      return `all ${excludedCount} candidate(s) were excluded after failing in this request`;
+    }
+    return "no candidate is currently eligible";
   }
-  const seconds = Math.max(1, Math.ceil((reopening - now) / 1000));
-  return `every candidate for this model is cooling down after an upstream rate limit; retry in ${seconds}s`;
-}
 
 // Only an active cooldown takes a candidate out of the pool. The sticky `healthy` flag is a
   // scoring signal (see healthScore); treating it as a hard gate would strand an account after a
@@ -220,6 +229,10 @@ function coolingDownReason(candidates: Candidate[], excludedCount: number): stri
   const eligible = candidates.filter(
     (c) =>
       (c.cooldownUntil == null || c.cooldownUntil <= Date.now()) &&
+      !quotaExhausted(c) &&
+      !(c.modelBlockedUntil != null && c.modelBlockedUntil > Date.now()) &&
+      (!ctx.freeOnly ||
+        isFreeEligible({ freeTier: c.freeTier ?? null, freeConfidence: c.freeConfidence ?? "unknown" })) &&
       !excluded.has(c.accountId) &&
       !excludedModels.has(`${c.providerId}:${c.upstreamModel}`),
   );
@@ -231,7 +244,7 @@ function coolingDownReason(candidates: Candidate[], excludedCount: number): stri
       reason:
         considered === 0
           ? "no candidates matched the requested model"
-          : coolingDownReason(candidates, excluded.size),
+          : emptyPoolReason(candidates, excluded.size),
     };
   }
   const winner = resolveStrategy(eligible, ctx);

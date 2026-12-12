@@ -208,16 +208,20 @@ export default {
   },
 
   async scheduled(event: ScheduledController, env: Env, executionCtx: ExecutionContext) {
-    const { pruneTelemetry, allSettings, clearExpiredCooldowns } = await import("@glitchroute/storage");
+    const { pruneTelemetry, allSettings, clearExpiredCooldowns, pruneModelHealth } =
+      await import("@glitchroute/storage");
     if (event.cron === PRUNE_CRON) {
       executionCtx.waitUntil(
         (async () => {
           const settings = await allSettings(env.DB);
-          await pruneTelemetry(
-            env.DB,
-            Number(settings["retention.usage_days"] ?? 30),
-            Number(settings["retention.log_days"] ?? 14),
-          );
+          await Promise.all([
+            pruneTelemetry(
+              env.DB,
+              Number(settings["retention.usage_days"] ?? 30),
+              Number(settings["retention.log_days"] ?? 14),
+            ),
+            pruneModelHealth(env.DB),
+          ]);
         })(),
       );
       return;

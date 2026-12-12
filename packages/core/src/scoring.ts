@@ -4,6 +4,22 @@ export function blendedCost(c: Candidate): number {
   return c.inputCostPerMTok * 0.75 + c.outputCostPerMTok * 0.25;
 }
 
+/** An unknown price is not a zero price: 0 in the cost column means "not published". */
+export function priceKnown(c: Candidate): boolean {
+  return c.pricingKnown !== false;
+}
+
+/** Cost used for ranking: unknown pricing sorts behind every known price instead of ahead of it. */
+export function knownCost(c: Candidate): number {
+  return priceKnown(c) ? blendedCost(c) : Number.POSITIVE_INFINITY;
+}
+
+/** An account with no quota left cannot serve the request, however good its other scores are. */
+export function quotaExhausted(c: Candidate): boolean {
+  if (c.quotaTotal === undefined || c.quotaTotal === null || c.quotaTotal <= 0) return false;
+  return remainingQuota(c) <= 0;
+}
+
 export function remainingQuota(c: Candidate): number {
   if (c.quotaTotal === undefined || c.quotaTotal === null) return Number.POSITIVE_INFINITY;
   return Math.max(0, c.quotaTotal - (c.quotaUsed ?? 0));
@@ -34,8 +50,21 @@ export function healthScore(c: Candidate): number {
 }
 
 export function latencyScore(c: Candidate): number {
-  if (!c.latencyMs || c.latencyMs <= 0) return 0.5;
-  return 1 / (1 + c.latencyMs / 1200);
+  const ms = c.latencyEwmaMs ?? c.latencyMs;
+  if (!ms || ms <= 0) return 0.5;
+  return 1 / (1 + ms / 1200);
+}
+
+/**
+ * Observed success ratio, smoothed towards a 0.9 prior so one lucky call does not outrank a
+ * provider with a long clean record, and one failure does not bury a good one.
+ */
+export function reliabilityScore(c: Candidate): number {
+  const samples = c.samples ?? 0;
+  if (c.successRate == null || samples <= 0) return 1;
+  const priorWeight = 4;
+  const prior = 0.9;
+  return (c.successRate * samples + prior * priorWeight) / (samples + priorWeight);
 }
 
 export function capabilityScore(c: Candidate): number {
@@ -53,13 +82,18 @@ export function capabilityScore(c: Candidate): number {
 /** Composite score used by `auto`, `fusion`, `p2c` and `jev`. Higher is better. */
 export function compositeScore(c: Candidate): number {
   const health = healthScore(c);
-  const cost = blendedCost(c);
-  const costTerm = 1 / (1 + cost / 5);
+  const reliability = reliabilityScore(c);
+  const costTerm = priceKnown(c) ? 1 / (1 + blendedCost(c) / 5) : 0;
   const quota = remainingQuotaFraction(c);
   const latency = latencyScore(c);
   const capability = capabilityScore(c) / 6;
   return (
-    health * 0.34 + costTerm * 0.22 + quota * 0.16 + latency * 0.16 + capability * 0.12
+    health * 0.28 +
+    reliability * 0.16 +
+    costTerm * 0.2 +
+    quota * 0.14 +
+    latency * 0.14 +
+    capability * 0.08
   );
 }
 

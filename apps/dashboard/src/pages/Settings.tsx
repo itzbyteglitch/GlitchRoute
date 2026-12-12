@@ -16,6 +16,9 @@ interface SettingsData {
     budgetAlertWebhook: string | null;
     probesEnabled: boolean;
     semanticRouting: boolean;
+    failoverMaxAttempts: number;
+    failoverDeadlineMs: number;
+    failoverBackoffMs: number;
   };
   system: Record<string, unknown>;
 }
@@ -34,6 +37,9 @@ export default function Settings({ onStatusChange }: { onStatusChange: () => Pro
   const [budgetWebhook, setBudgetWebhook] = useState("");
   const [probesEnabled, setProbesEnabled] = useState(true);
   const [semanticRouting, setSemanticRouting] = useState(true);
+  const [failoverAttempts, setFailoverAttempts] = useState("4");
+  const [failoverDeadline, setFailoverDeadline] = useState("20000");
+  const [failoverBackoff, setFailoverBackoff] = useState("500");
   const [purging, setPurging] = useState(false);
   const [snapshots, setSnapshots] = useState<Array<{ key: string; size: number; uploaded: string }>>([]);
   const [r2Available, setR2Available] = useState(false);
@@ -58,6 +64,9 @@ export default function Settings({ onStatusChange }: { onStatusChange: () => Pro
       setBudgetWebhook(result.settings.budgetAlertWebhook ?? "");
       setProbesEnabled(result.settings.probesEnabled);
       setSemanticRouting(result.settings.semanticRouting);
+      setFailoverAttempts(String(result.settings.failoverMaxAttempts));
+      setFailoverDeadline(String(result.settings.failoverDeadlineMs));
+      setFailoverBackoff(String(result.settings.failoverBackoffMs));
       const backups = await api.get<{ available: boolean; snapshots: Array<{ key: string; size: number; uploaded: string }> }>(
         "/admin/api/backups",
       );
@@ -83,7 +92,10 @@ export default function Settings({ onStatusChange }: { onStatusChange: () => Pro
     budgetHardStop !== data?.settings.budgetHardStop ||
     budgetWebhook !== (data?.settings.budgetAlertWebhook ?? "") ||
     probesEnabled !== data?.settings.probesEnabled ||
-    semanticRouting !== data?.settings.semanticRouting;
+    semanticRouting !== data?.settings.semanticRouting ||
+    failoverAttempts !== String(data?.settings.failoverMaxAttempts ?? 4) ||
+    failoverDeadline !== String(data?.settings.failoverDeadlineMs ?? 20000) ||
+    failoverBackoff !== String(data?.settings.failoverBackoffMs ?? 500);
 
   const save = async (event?: React.FormEvent) => {
     event?.preventDefault();
@@ -100,6 +112,9 @@ export default function Settings({ onStatusChange }: { onStatusChange: () => Pro
         budgetAlertWebhook: budgetWebhook,
         probesEnabled,
         semanticRouting,
+        failoverMaxAttempts: Number(failoverAttempts),
+        failoverDeadlineMs: Number(failoverDeadline),
+        failoverBackoffMs: Number(failoverBackoff),
         ...(baseUrl ? { publicBaseUrl: baseUrl } : {}),
       });
       toast.push("Settings saved", "good");
@@ -216,6 +231,34 @@ export default function Settings({ onStatusChange }: { onStatusChange: () => Pro
             <p className="muted" style={{ fontSize: 12, margin: 0 }}>
               Detects emails, phone numbers, card numbers (Luhn-checked), SSNs, JWTs, cloud keys and private key blocks.
               Matches are reported on the response as <code className="mono">x-glitchroute-guardrails</code>.
+            </p>
+            <div className="row right">
+              <Button variant="primary" onClick={() => void save()} disabled={busy || !dirty}>
+                {busy ? <Spinner /> : dirty ? "Save changes" : "All changes saved"}
+              </Button>
+            </div>
+          </div>
+        </Card>
+
+        <Card
+          title="Failover"
+          subtitle="How far a single request may travel before it gives up, and how long it waits between providers."
+        >
+          <div className="stack">
+            <div className="grid cols-3">
+              <Field label="Max attempts" hint="Upstream calls per request, 1-8">
+                <input className="input" type="number" min={1} max={8} value={failoverAttempts} onChange={(e) => setFailoverAttempts(e.target.value)} />
+              </Field>
+              <Field label="Deadline (ms)" hint="No new attempt starts after this">
+                <input className="input" type="number" min={1000} max={120000} step={1000} value={failoverDeadline} onChange={(e) => setFailoverDeadline(e.target.value)} />
+              </Field>
+              <Field label="Backoff (ms)" hint="Pause between attempts, 0-5000">
+                <input className="input" type="number" min={0} max={5000} step={50} value={failoverBackoff} onChange={(e) => setFailoverBackoff(e.target.value)} />
+              </Field>
+            </div>
+            <p className="muted" style={{ margin: 0, fontSize: 12 }}>
+              A request never spends more attempts than it has eligible candidates, so a model with one
+              candidate fails once and returns the upstream error instead of retrying itself.
             </p>
             <div className="row right">
               <Button variant="primary" onClick={() => void save()} disabled={busy || !dirty}>

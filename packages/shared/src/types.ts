@@ -149,9 +149,18 @@ export interface Candidate {
   healthy: boolean;
   cooldownUntil?: number | null;
   latencyMs?: number | null;
+  /** Exponentially weighted latency of successful calls; steadier than the last sample. */
+  latencyEwmaMs?: number | null;
+  /** Epoch ms until which this exact model is known to be unusable on this account. */
+  modelBlockedUntil?: number | null;
+  /** Rolling success ratio (0..1) from provider_health, null until there are samples. */
+  successRate?: number | null;
+  samples?: number;
   cacheHitRate?: number | null;
   freeTier?: boolean | null;
   freeConfidence?: "verified" | "provider" | "manual" | "inferred" | "unknown";
+  /** False when the price is unknown, so 0 must not be read as "free". */
+  pricingKnown?: boolean;
 }
 
 export interface RoutingContext {
@@ -166,6 +175,8 @@ export interface RoutingContext {
   excluded: string[];
   /** Model-level failures ("providerId:upstreamModel"): the account is fine, this model is not. */
   excludedModels?: string[];
+  /** Free-only route: paid and unknown-price candidates are never eligible, whatever the pool holds. */
+  freeOnly?: boolean;
   estimatedPromptTokens: number;
 }
 

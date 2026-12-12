@@ -5,6 +5,7 @@ export * from "./eligibility";
 export * from "./account-models";
 export * from "./combo";
 export * from "./retry";
+export * from "./failover";
 export * from "./compress";
 export * from "./semantic";
 export * from "./workflow";

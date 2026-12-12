@@ -7,15 +7,24 @@ import {
   type Protocol,
 } from "@glitchroute/shared";
 import {
+  attemptBudget,
   backoffDelay,
   cooldownFor,
   compressRequest,
   interpretWorkflow,
+  failoverLimits,
+  failoverMessage,
+  FAILOVER_SETTING_KEYS,
+  isDeterministicModelFailure,
+  MODEL_BLOCK_MS,
   parseRetryAfter,
   resolveRoute,
+  seededRandom,
   selectCandidate,
   shouldRetry,
+  stopReason,
   tokensSaved,
+  type FailoverLimits,
   type RequestKind,
   type ResolvedRoute,
 } from "@glitchroute/core";
@@ -38,7 +47,9 @@ import {
   recordLog,
   recordUsage,
   touchApiKey,
+  clearModelHealth,
   upsertHealth,
+  upsertModelHealth,
 } from "@glitchroute/storage";
 import { getCooldown, nextCounter, setCooldown } from "../coordination";
 import type { Env, RequestContext } from "../env";
@@ -89,6 +100,26 @@ export function isAccountLevelFailure(error: GatewayError): boolean {
   return /timed out|timeout|fetch failed|network|connection|ECONN|socket/i.test(error.message);
 }
 
+/**
+ * Remember a model the account cannot serve so the next request does not pay for the same failure.
+ * Only deterministic faults are remembered; transient ones keep using the account-level signals.
+ */
+async function rememberModelFault(
+  env: Env,
+  candidate: { providerId: string; accountId: string; upstreamModel: string },
+  providerStatus: number | null,
+  message: string,
+): Promise<void> {
+  if (!isDeterministicModelFailure({ providerStatus, message })) return;
+  await upsertModelHealth(env.DB, {
+    providerId: candidate.providerId,
+    accountId: candidate.accountId,
+    modelId: candidate.upstreamModel,
+    message: message.slice(0, 400),
+    blockedUntil: Date.now() + MODEL_BLOCK_MS,
+  });
+}
+
 export async function planRoute(
   env: Env,
   requestedModel: string,
@@ -125,11 +156,24 @@ export async function planRoute(
     kind: "workflow",
     label: workflow.name,
     strategy: interpreted.plan.strategy ?? route.strategy,
+    freeOnly: route.freeOnly,
     candidates: interpreted.pool,
     aliasNote: interpreted.ok
       ? `Routed by the "${workflow.name}" workflow`
       : interpreted.error?.message ?? "The workflow produced no route",
   };
+}
+
+/** Failover limits live in system_settings so resilience is tunable without a deploy. */
+export async function loadFailoverLimits(env: Env): Promise<FailoverLimits> {
+  const rows = await env.DB.prepare(
+    `SELECT key, value FROM system_settings WHERE key IN (?, ?, ?)`,
+  )
+    .bind(FAILOVER_SETTING_KEYS.maxAttempts, FAILOVER_SETTING_KEYS.deadlineMs, FAILOVER_SETTING_KEYS.backoffMs)
+    .all<{ key: string; value: string }>();
+  const settings: Record<string, string> = {};
+  for (const row of rows.results ?? []) settings[row.key] = row.value;
+  return failoverLimits(settings);
 }
 
 export function estimateCost(
@@ -190,28 +234,37 @@ export async function runCompletion(input: CompletionInput): Promise<Response> {
     );
   }
 
+  const limits = await loadFailoverLimits(env);
   const counter = await nextCounter(env, `strategy:${route.strategy}:${requestedModel}`);
   const excluded: string[] = [];
   const excludedModels: string[] = [];
   const attempts: AttemptRecord[] = [];
   let lastError: GatewayError | null = null;
-  const maxAttempts = Math.min(4, route.candidates.length + 1);
+  const attemptLimit = attemptBudget(route.candidates.length, limits);
+  const deadlineAt = started + limits.deadlineMs;
   // Skipping a candidate (missing row, account in cooldown) must not spend a retry: the
   // retries exist to try other providers, not to walk past accounts that are already out.
   const maxSkips = route.candidates.length;
   let attempt = 0;
   let skips = 0;
+  // Seeded from the rotation counter so a given request replays the same fallback order.
+  const random = seededRandom(counter * 2654435761 + requestedModel.length);
 
-  while (attempt < maxAttempts && skips <= maxSkips) {
+  while (attempt < attemptLimit && skips <= maxSkips) {
+    if (attempt > 0) {
+      const stop = stopReason({ attempts: attempt, budget: attemptLimit, deadlineAt, now: Date.now() });
+      if (stop === "deadline") break;
+    }
     const selection = selectCandidate(route.candidates, {
       strategy: route.strategy,
       requestedModel,
       stream: canonical.stream,
       requirements,
-      random: Math.random,
+      random,
       counters: { [`${route.strategy}:${requestedModel}`]: counter },
       excluded,
       excludedModels,
+      freeOnly: route.freeOnly === true,
       estimatedPromptTokens,
     });
     if (!selection.candidate) {
@@ -282,22 +335,25 @@ export async function runCompletion(input: CompletionInput): Promise<Response> {
             }),
           ]);
         } else {
-          await upsertHealth(env.DB, {
-            providerId: candidate.providerId,
-            accountId: candidate.accountId,
-            ok: false,
-            latencyMs: Date.now() - attemptStarted,
-          });
+          await Promise.all([
+            upsertHealth(env.DB, {
+              providerId: candidate.providerId,
+              accountId: candidate.accountId,
+              ok: false,
+              latencyMs: Date.now() - attemptStarted,
+            }),
+            rememberModelFault(env, candidate, response.status, error.message),
+          ]);
         }
-        if (!shouldRetry({ status: response.status }, attempt, maxAttempts)) break;
+        if (!shouldRetry({ status: response.status }, attempt, attemptLimit)) break;
         if (accountAtFault) excluded.push(candidate.accountId);
         else excludedModels.push(`${candidate.providerId}:${candidate.upstreamModel}`);
-        await new Promise((resolve) =>
-          setTimeout(
-            resolve,
-            backoffDelay(attempt, parseRetryAfter(response.headers.get("retry-after"))),
-          ),
+        const wait = Math.min(
+          backoffDelay(attempt, parseRetryAfter(response.headers.get("retry-after"))),
+          limits.backoffMs,
+          Math.max(0, deadlineAt - Date.now()),
         );
+        if (wait > 0) await new Promise((resolve) => setTimeout(resolve, wait));
         continue;
       }
 
@@ -321,12 +377,19 @@ export async function runCompletion(input: CompletionInput): Promise<Response> {
       const parsed = parseUpstreamResponse(candidate, json, requestedModel);
       const latency = Date.now() - started;
       await markAccountUsed(env.DB, candidate.accountId, Date.now() - attemptStarted);
-      await upsertHealth(env.DB, {
-        providerId: candidate.providerId,
-        accountId: candidate.accountId,
-        ok: true,
-        latencyMs: Date.now() - attemptStarted,
-      });
+      await Promise.all([
+        upsertHealth(env.DB, {
+          providerId: candidate.providerId,
+          accountId: candidate.accountId,
+          ok: true,
+          latencyMs: Date.now() - attemptStarted,
+        }),
+        clearModelHealth(env.DB, {
+          providerId: candidate.providerId,
+          accountId: candidate.accountId,
+          modelId: candidate.upstreamModel,
+        }),
+      ]);
       ctx.waitUntil(
         Promise.all([
           recordUsage(env.DB, {
@@ -410,12 +473,14 @@ export async function runCompletion(input: CompletionInput): Promise<Response> {
           markAccountFailure(env.DB, candidate.accountId, Date.now() + cooldownMs),
           setCooldown(env, candidate.providerId, candidate.accountId, cooldownMs),
         ]);
+      } else {
+        await rememberModelFault(env, candidate, gatewayError.providerStatus ?? null, gatewayError.message);
       }
       if (
         !shouldRetry(
           { status: gatewayError.status, retryable: gatewayError.retryable },
           attempt,
-          maxAttempts,
+          attemptLimit,
         )
       ) {
         break;
@@ -425,8 +490,26 @@ export async function runCompletion(input: CompletionInput): Promise<Response> {
     }
   }
 
+  const exhausted = stopReason({ attempts: attempt, budget: attemptLimit, deadlineAt, now: Date.now() });
   const finalError =
-    lastError ?? GatewayError.routing("No eligible provider account could serve this request");
+    lastError && attempts.length > 0
+      ? new GatewayError(
+          lastError.category,
+          failoverMessage({
+            requestedModel,
+            budget: attemptLimit,
+            eligible: route.candidates.length,
+            tried: attempts.map((a) => ({
+              providerId: a.providerId,
+              providerName: route.candidates.find((c) => c.providerId === a.providerId)?.providerName,
+              message: a.error,
+            })),
+            stopReason: exhausted,
+            lastMessage: lastError.message,
+          }),
+          { providerStatus: lastError.providerStatus, retryable: lastError.retryable },
+        )
+      : (lastError ?? GatewayError.routing("No eligible provider account could serve this request"));
   ctx.waitUntil(
     Promise.all([
       recordUsage(env.DB, {

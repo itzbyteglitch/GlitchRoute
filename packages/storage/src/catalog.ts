@@ -480,12 +480,38 @@ export async function deleteRoutingPolicy(db: D1Database, id: string) {
 
 /** Shapes DB rows into the routing engine's input contract. */
 export async function loadRoutingInput(db: D1Database) {
-  const [providers, models, accounts, combos] = await Promise.all([
+  const [providers, models, accounts, combos, health, blockedModels] = await Promise.all([
     all<Record<string, unknown>>(db.prepare("SELECT * FROM providers")),
     listModels(db),
     all<Record<string, unknown>>(db.prepare("SELECT * FROM provider_accounts")),
     listCombos(db),
+    all<Record<string, unknown>>(
+      db.prepare(
+        "SELECT provider_id, account_id, success_count, failure_count, latency_ewma_ms FROM provider_health",
+      ),
+    ),
+    all<Record<string, unknown>>(
+      db.prepare(
+        "SELECT provider_id, account_id, model_id, blocked_until FROM model_health WHERE blocked_until IS NOT NULL AND blocked_until > ?",
+      ).bind(Date.now()),
+    ),
   ]);
+  const blockedByModel = new Map(
+    blockedModels.map((row) => [
+      `${row.provider_id}:${row.account_id}:${row.model_id}`,
+      num(row.blocked_until),
+    ]),
+  );
+  const healthByAccount = new Map(
+    health.map((row) => [
+      `${row.provider_id}:${row.account_id}`,
+      {
+        success: num(row.success_count),
+        failure: num(row.failure_count),
+        latencyEwma: row.latency_ewma_ms == null ? null : num(row.latency_ewma_ms),
+      },
+    ]),
+  );
   const providerRecords: ProviderRecord[] = providers.map((p) => ({
     id: String(p.id),
     name: String(p.name),
@@ -507,8 +533,12 @@ export async function loadRoutingInput(db: D1Database) {
     enabled: bool(m.enabled),
     freeTier: m.free_tier == null ? null : bool(m.free_tier),
     freeConfidence: (m.free_confidence ?? "unknown") as FreeConfidence,
+    pricingKnown: m.pricing_known !== 0,
   }));
-  const accountRecords = accounts.map((a) => ({
+  const accountRecords = accounts.map((a) => {
+    const observed = healthByAccount.get(`${a.provider_id}:${a.id}`);
+    const samples = observed ? observed.success + observed.failure : 0;
+    return {
     id: String(a.id),
     providerId: String(a.provider_id),
     label: String(a.label),
@@ -527,12 +557,22 @@ export async function loadRoutingInput(db: D1Database) {
     cooldownUntil: a.cooldown_until == null ? null : num(a.cooldown_until),
     latencyMs: a.latency_ms == null ? null : num(a.latency_ms),
     cacheHitRate: a.cache_hit_rate == null ? null : num(a.cache_hit_rate),
+    successRate: observed && samples > 0 ? observed.success / samples : null,
+    samples,
+    latencyEwmaMs: observed?.latencyEwma ?? null,
     modelPolicy: {
       mode: normalizeModelMode(a.model_mode),
       include: jsonParse<string[]>(a.model_include as string | null, []),
       exclude: jsonParse<string[]>(a.model_exclude as string | null, []),
       selected: jsonParse<string[]>(a.models_selected as string | null, []),
     },
-  }));
-  return { providers: providerRecords, models: modelRecords, accounts: accountRecords, combos };
+    };
+  });
+  return {
+    providers: providerRecords,
+    models: modelRecords,
+    accounts: accountRecords,
+    combos,
+    blockedModels: blockedByModel,
+  };
 }

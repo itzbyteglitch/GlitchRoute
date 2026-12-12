@@ -2,7 +2,7 @@
   "name": "glitchroute",
   "private": true,
   "version": "1.0.0",
-  "description": "GlitchRoute \u2014 Cloudflare-native AI gateway and intelligent model router",
+  "description": "GlitchRoute — Cloudflare-native AI gateway and intelligent model router",
   "type": "module",
   "packageManager": "pnpm@10.34.9",
   "scripts": {
@@ -28,5 +28,8 @@
     "typescript-eslint": "^8.20.0",
     "vitest": "^2.1.8",
     "wrangler": "^4.0.0"
+  },
+  "dependencies": {
+    "zod": "^4.6.7"
   }
 }

@@ -310,7 +310,9 @@ export async function handleCatalogRoutes(
         estimatedPromptTokens: tokens,
       });
       if (!selection.candidate) {
-        picks.push({ reason: selection.reason });
+        // Only the first failure is informative: later rounds exclude accounts the preview has
+        // already shown, so their reasons describe the preview loop rather than the route.
+        if (picks.length === 0) picks.push({ reason: selection.reason });
         break;
       }
       const candidate = selection.candidate;
@@ -318,7 +320,8 @@ export async function handleCatalogRoutes(
       picks.push({
         provider: providerNames.get(candidate.providerId) ?? candidate.providerId,
         account: accountLabels.get(candidate.accountId) ?? candidate.accountId,
-        model: candidate.model,
+        model: candidate.upstreamModel,
+        alias: candidate.model,
         priority: candidate.priority,
         weight: candidate.weight,
         latencyMs: candidate.latencyMs,

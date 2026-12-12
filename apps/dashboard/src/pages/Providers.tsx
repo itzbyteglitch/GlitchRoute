@@ -41,8 +41,19 @@ interface CatalogueEntry extends CatalogEntry {
   enabled: boolean;
   accountCount: number;
   healthyAccountCount: number;
+  modelCount: number;
+  enabledModelCount?: number;
   freeModelCount: number;
+  verifiedFreeModelCount?: number;
+  providerFreeModelCount?: number;
+  possiblyFreeModelCount?: number;
+  unknownPriceModelCount?: number;
+  freeModelAccessible?: boolean;
+  lastCatalogUpdate?: string | null;
 }
+
+type FreeFilter = "verified" | "provider" | "possibly" | "paid";
+type ConnectionFilter = "all" | "connected" | "disconnected";
 
 interface Model {
   id: string;
@@ -81,7 +92,8 @@ export default function Providers() {
   const [loading, setLoading] = useState(true);
   const [query, setQuery] = useState("");
   const [category, setCategory] = useState("all");
-  const [onlyConnected, setOnlyConnected] = useState(false);
+  const [freeFilters, setFreeFilters] = useState<FreeFilter[]>([]);
+  const [connection, setConnection] = useState<ConnectionFilter>("all");
   const [selected, setSelected] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [accountFor, setAccountFor] = useState<Provider | null>(null);
@@ -131,11 +143,32 @@ export default function Providers() {
     return ["all", ...[...seen].sort()];
   }, [catalog]);
 
+  const freeCount = (entry: CatalogueEntry, filter: FreeFilter) => {
+    if (filter === "verified") return entry.verifiedFreeModelCount ?? 0;
+    if (filter === "provider") return entry.providerFreeModelCount ?? 0;
+    if (filter === "possibly") return entry.possiblyFreeModelCount ?? 0;
+    return 0;
+  };
+
+  const isPaidOnly = (entry: CatalogueEntry) =>
+    entry.modelCount > 0 && entry.freeModelCount === 0 && (entry.possiblyFreeModelCount ?? 0) === 0;
+
+  const matchesFreeFilter = (entry: CatalogueEntry) => {
+    if (freeFilters.length === 0) return true;
+    return freeFilters.some((filter) => (filter === "paid" ? isPaidOnly(entry) : freeCount(entry, filter) > 0));
+  };
+
+  const toggleFreeFilter = (filter: FreeFilter) =>
+    setFreeFilters((current) =>
+      current.includes(filter) ? current.filter((value) => value !== filter) : [...current, filter],
+    );
+
   const filtered = useMemo(() => {
     const term = query.trim().toLowerCase();
     return catalog
       .filter((entry) => (category === "all" ? true : (entry.category ?? "community") === category))
-      .filter((entry) => (onlyConnected ? entry.connected : true))
+      .filter((entry) => (connection === "all" ? true : connection === "connected" ? entry.connected : !entry.connected))
+      .filter(matchesFreeFilter)
       .filter(
         (entry) =>
           !term ||
@@ -144,7 +177,7 @@ export default function Providers() {
           (CATEGORY_LABEL[entry.category ?? ""] ?? "").toLowerCase().includes(term),
       )
       .sort((a, b) => Number(b.connected) - Number(a.connected) || a.name.localeCompare(b.name));
-  }, [catalog, query, category, onlyConnected]);
+  }, [catalog, query, category, connection, freeFilters]);
 
   const activeProvider = providers.find((p) => p.catalogId === selected) ?? null;
   const activeEntry = catalog.find((entry) => entry.id === selected) ?? null;
@@ -210,10 +243,47 @@ export default function Providers() {
             </button>
           ))}
         </div>
-        <label className="switch">
-          <input type="checkbox" checked={onlyConnected} onChange={(event) => setOnlyConnected(event.target.checked)} />
-          <span>Connected only</span>
-        </label>
+      </div>
+
+      <div className="catalog-filters">
+        <div className="chip-row" role="group" aria-label="Filter by free models">
+          <span className="filter-label">Free models</span>
+          {([
+            ["verified", "Verified free", "Published zero price, or classified by hand"],
+            ["provider", "Provider-designated", "The provider itself runs the model for free"],
+            ["possibly", "Possibly free", "The name says free; no price evidence yet"],
+            ["paid", "Paid only", "No free or uncertain model in the catalogue"],
+          ] as Array<[FreeFilter, string, string]>).map(([value, label, hint]) => (
+            <button
+              key={value}
+              type="button"
+              className={`chip ${freeFilters.includes(value) ? "chip-active" : ""}`}
+              aria-pressed={freeFilters.includes(value)}
+              title={hint}
+              onClick={() => toggleFreeFilter(value)}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+        <div className="chip-row" role="group" aria-label="Filter by connection">
+          <span className="filter-label">Connection</span>
+          {([
+            ["all", "All"],
+            ["connected", "Connected"],
+            ["disconnected", "Not connected"],
+          ] as Array<[ConnectionFilter, string]>).map(([value, label]) => (
+            <button
+              key={value}
+              type="button"
+              className={`chip ${connection === value ? "chip-active" : ""}`}
+              aria-pressed={connection === value}
+              onClick={() => setConnection(value)}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
       </div>
 
       {filtered.length === 0 ? (
@@ -242,8 +312,26 @@ export default function Providers() {
               <div className="provider-card-stats">
                 <span>{entry.accountCount} account{entry.accountCount === 1 ? "" : "s"}</span>
                 <span>{entry.modelCount} models</span>
-                {entry.freeModelCount > 0 && <span className="good">{entry.freeModelCount} free</span>}
+                {entry.freeModelCount > 0 && (
+                  <span className="good">
+                    {entry.freeModelCount} free
+                    {(entry.providerFreeModelCount ?? 0) > 0 && (entry.verifiedFreeModelCount ?? 0) > 0
+                      ? ` (${entry.verifiedFreeModelCount} verified · ${entry.providerFreeModelCount} provider)`
+                      : ""}
+                  </span>
+                )}
+                {(entry.possiblyFreeModelCount ?? 0) > 0 && <span>{entry.possiblyFreeModelCount} possibly free</span>}
               </div>
+              {entry.connected && (
+                <div className="provider-card-foot">
+                  <span className="faint">
+                    Catalogue updated {entry.lastCatalogUpdate ? timeAgo(entry.lastCatalogUpdate) : "never"}
+                  </span>
+                  {entry.freeModelCount > 0 && entry.freeModelAccessible === false && (
+                    <Badge tone="warn">free models, no enabled account</Badge>
+                  )}
+                </div>
+              )}
             </button>
           ))}
         </div>

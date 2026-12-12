@@ -10,6 +10,7 @@ import {
   backoffDelay,
   cooldownFor,
   compressRequest,
+  interpretWorkflow,
   parseRetryAfter,
   resolveRoute,
   selectCandidate,
@@ -29,6 +30,7 @@ import {
   bool,
   getAccount,
   getProvider,
+  getActiveWorkflowForAlias,
   listRoutingPolicies,
   loadRoutingInput,
   markAccountFailure,
@@ -94,13 +96,31 @@ export async function planRoute(
       modelStrategies[policy.target] = normalizeStrategy(policy.strategy);
     }
   }
-  return resolveRoute({
+  const route = resolveRoute({
     ...snapshot,
     kind,
     requestedModel,
     defaultStrategy: normalizeStrategy(setting?.value ?? "auto"),
     modelStrategies,
   });
+  // A saved workflow owns its alias: it filters the same candidate pool the resolver produced and
+  // can only narrow it, never invent a route the catalogue does not have.
+  const workflow = await getActiveWorkflowForAlias(env.DB, requestedModel);
+  if (!workflow) return route;
+  const interpreted = interpretWorkflow(workflow.graph, {
+    requestedModel,
+    candidates: route.candidates,
+    streaming: false,
+  });
+  return {
+    kind: "workflow",
+    label: workflow.name,
+    strategy: interpreted.plan.strategy ?? route.strategy,
+    candidates: interpreted.pool,
+    aliasNote: interpreted.ok
+      ? `Routed by the "${workflow.name}" workflow`
+      : interpreted.error?.message ?? "The workflow produced no route",
+  };
 }
 
 export function estimateCost(

@@ -17,6 +17,7 @@ const Settings = lazy(() => import("./pages/Settings"));
 const Landing = lazy(() => import("./pages/Landing"));
 const Docs = lazy(() => import("./pages/Docs"));
 const Playground = lazy(() => import("./pages/Playground"));
+const PlaygroundStudio = lazy(() => import("./pages/PlaygroundStudio"));
 const Critic = lazy(() => import("./pages/Critic"));
 
 export interface AuthStatus {
@@ -29,6 +30,7 @@ export interface AuthStatus {
 
 type PageId =
   | "overview"
+  | "playground"
   | "keys"
   | "logs"
   | "analytics"
@@ -44,6 +46,7 @@ interface NavItem { id: PageId; label: string; icon: string; hint: string }
 const NAV: Array<{ group: string; items: NavItem[] }> = [
   { group: "Operate", items: [
     { id: "overview", label: "Overview", icon: "overview", hint: "Traffic, health, spend" },
+    { id: "playground", label: "Playground", icon: "play", hint: "Send requests, inspect responses" },
     { id: "keys", label: "API Keys", icon: "keys", hint: "Client credentials and quotas" },
     { id: "logs", label: "Logs", icon: "logs", hint: "Per-request history" },
     { id: "analytics", label: "Analytics", icon: "analytics", hint: "Usage over time" },
@@ -169,9 +172,10 @@ export default function App() {
 
   if (isPlaygroundPath()) {
     if (!PUBLIC_MODE && !status?.authenticated) return <Redirect to="/signin" />;
+    // Signed-in administrators get the studio; anonymous visitors get the raw request console.
     return (
       <Suspense fallback={<div className="auth-wrap"><Spinner /></div>}>
-        <Playground />
+        {status?.authenticated ? <PlaygroundStudio /> : <Playground />}
       </Suspense>
     );
   }
@@ -288,6 +292,7 @@ export default function App() {
             <ErrorBoundary resetKey={page}>
             <div className="page" key={page}>
               {page === "overview" && <Overview onNavigate={(next) => setPage(next as PageId)} />}
+              {page === "playground" && <PlaygroundStudio />}
               {page === "keys" && <ApiKeys />}
               {page === "providers" && <Providers />}
               {page === "models" && <Models />}

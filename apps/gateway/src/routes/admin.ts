@@ -6,6 +6,8 @@ import { handleKeyRoutes } from "./admin-keys";
 import { handleCatalogRoutes } from "./admin-catalog";
 import { handleCriticRoutes } from "./admin-critic";
 import { handleDataRoutes } from "./admin-data";
+import { handlePlaygroundRoutes } from "./playground";
+import { handleWorkflowRoutes } from "./workflows";
 import { unknownAdminRoute } from "./admin-data";
 
 /** Dispatches every protected /admin/api endpoint. */
@@ -18,6 +20,8 @@ export async function handleAdminRoutes(env: Env, ctx: RequestContext, path: str
     () => handleCatalogRoutes(env, ctx, path),
     () => handleCriticRoutes(env, ctx, path),
     () => handleDataRoutes(env, ctx, path),
+    () => handlePlaygroundRoutes(env, ctx, path),
+    () => handleWorkflowRoutes(env, ctx, path),
   ];
   for (const handler of handlers) {
     const response = await handler();

@@ -63,6 +63,17 @@ export async function handleProviderRoutes(
           ? accounts.filter((a) => a.provider_id === configured.id)
           : [];
         const modelsFor = configured ? models.filter((m) => m.provider_id === configured.id) : [];
+        const enabledModels = modelsFor.filter((m) => m.enabled === 1);
+        const confirmed = (m: (typeof modelsFor)[number]) =>
+          m.free_tier === 1 && ["verified", "provider", "manual"].includes(m.free_confidence ?? "unknown");
+        const possiblyFree = (m: (typeof modelsFor)[number]) => m.free_confidence === "inferred";
+        const unknown = (m: (typeof modelsFor)[number]) =>
+          m.free_confidence === "unknown" || m.free_tier === null;
+        const lastModelUpdate = modelsFor
+          .map((m) => m.updated_at)
+          .filter((value): value is string => Boolean(value))
+          .sort()
+          .at(-1);
         return {
           ...entry,
           icon: entry.id,
@@ -72,7 +83,22 @@ export async function handleProviderRoutes(
           accountCount: accountsFor.length,
           healthyAccountCount: accountsFor.filter((a) => a.enabled === 1 && a.healthy === 1).length,
           modelCount: modelsFor.length,
-          freeModelCount: modelsFor.filter((m) => m.free_tier === 1).length,
+          enabledModelCount: enabledModels.length,
+          freeModelCount: enabledModels.filter(confirmed).length,
+          verifiedFreeModelCount: enabledModels.filter(
+            (m) => m.free_tier === 1 && ["verified", "manual"].includes(m.free_confidence ?? "unknown"),
+          ).length,
+          providerFreeModelCount: enabledModels.filter(
+            (m) => m.free_tier === 1 && m.free_confidence === "provider",
+          ).length,
+          possiblyFreeModelCount: enabledModels.filter(possiblyFree).length,
+          unknownPriceModelCount: enabledModels.filter(unknown).length,
+          // Catalogue availability is not account availability: a free model on a provider whose
+          // only account is disabled is listed as free but cannot serve a request today.
+          freeModelAccessible: enabledModels.filter(confirmed).length > 0
+            ? accountsFor.some((a) => a.enabled === 1)
+            : false,
+          lastCatalogUpdate: lastModelUpdate ?? configured?.updated_at ?? null,
         };
       }),
     });

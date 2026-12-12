@@ -1,6 +1,7 @@
 import { asObject, optionalString, requireString } from "@glitchroute/shared";
 import { authenticateAdmin, bootstrapAdmin, changePassword, loginAdmin, logoutAdmin, requireAdmin } from "../auth/admin";
 import type { Env, RequestContext } from "../env";
+import { ensurePlaygroundKey } from "../services/playground";
 import { json, readJson } from "../http";
 
 export async function handleAuthRoutes(
@@ -30,6 +31,9 @@ export async function handleAuthRoutes(
       ip: ctx.ip,
       userAgent: ctx.userAgent,
     });
+    // The playground is usable the moment the first administrator exists. Provisioning is
+    // idempotent and safe to repeat, so a failed attempt here can never leave two keys behind.
+    await ensurePlaygroundKey(env).catch(() => undefined);
     return json({ ok: true, email: result.email, csrfToken: result.csrfToken }, 201, {}, result.cookies);
   }
 
@@ -41,6 +45,8 @@ export async function handleAuthRoutes(
       ip: ctx.ip,
       userAgent: ctx.userAgent,
     });
+    // Installations created before the playground existed get their key on the next sign-in.
+    await ensurePlaygroundKey(env).catch(() => undefined);
     return json({ ok: true, email: result.email, csrfToken: result.csrfToken }, 200, {}, result.cookies);
   }
 

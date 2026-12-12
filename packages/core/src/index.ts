@@ -7,3 +7,5 @@ export * from "./combo";
 export * from "./retry";
 export * from "./compress";
 export * from "./semantic";
+export * from "./workflow";
+export * from "./workflow-templates";

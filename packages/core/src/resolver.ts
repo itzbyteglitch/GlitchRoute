@@ -81,7 +81,7 @@ export interface ResolveInput {
 }
 
 export interface ResolvedRoute {
-  kind: "model" | "combo" | "auto" | "profile";
+  kind: "model" | "combo" | "auto" | "profile" | "workflow";
   label: string;
   strategy: RoutingStrategy;
   candidates: Candidate[];

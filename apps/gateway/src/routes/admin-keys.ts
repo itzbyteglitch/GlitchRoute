@@ -13,6 +13,7 @@ import {
   createApiKey,
   deleteApiKey,
   getApiKeyById,
+  getApiKeyPolicy,
   listApiKeys,
   recordAudit,
   renameApiKey,
@@ -20,6 +21,7 @@ import {
   setApiKeyEnabled,
   setApiKeyExpiry,
   updateApiKeyPolicy,
+  type ApiKeyPolicyPatch,
 } from "@glitchroute/storage";
 import { requireAdmin } from "../auth/admin";
 import type { Env, RequestContext } from "../env";
@@ -30,15 +32,47 @@ function keyIdFromPath(path: string, suffix = ""): string | null {
   return match?.[1] ?? null;
 }
 
-function readPolicy(body: Record<string, unknown>) {
-  return {
-    allowed_models: optionalStringArray(body.allowedModels, "allowedModels") ?? null,
-    allowed_combos: optionalStringArray(body.allowedCombos, "allowedCombos") ?? null,
-    max_requests_per_minute: optionalNumber(body.maxRequestsPerMinute, "maxRequestsPerMinute", 1, 100_000) ?? null,
-    max_requests_per_day: optionalNumber(body.maxRequestsPerDay, "maxRequestsPerDay", 1, 10_000_000) ?? null,
-    max_tokens_per_day: optionalNumber(body.maxTokensPerDay, "maxTokensPerDay", 1, 1_000_000_000) ?? null,
-    max_concurrent: optionalNumber(body.maxConcurrent, "maxConcurrent", 1, 10_000) ?? null,
-  };
+const POLICY_FIELDS = {
+  allowedModels: "allowed_models",
+  allowedCombos: "allowed_combos",
+  maxRequestsPerMinute: "max_requests_per_minute",
+  maxRequestsPerDay: "max_requests_per_day",
+  maxTokensPerDay: "max_tokens_per_day",
+  maxConcurrent: "max_concurrent",
+} as const;
+
+/**
+ * Reads only the policy fields the request actually names. An omitted field stays out of the patch,
+ * which is what keeps a PATCH that changes one rate limit from clearing the model allowlist; an
+ * explicit `null` clears a field. An empty list is accepted and means "no restriction", the same as
+ * `null`, so a client cannot turn "deny everything" into an accidental no-op.
+ */
+function readPolicyPatch(body: Record<string, unknown>): ApiKeyPolicyPatch {
+  const patch: ApiKeyPolicyPatch = {};
+  const list = (key: string, value: unknown) =>
+    value === null ? null : (optionalStringArray(value, key) ?? null);
+  const number = (key: string, value: unknown, min: number, max: number) =>
+    value === null ? null : (optionalNumber(value, key, min, max) ?? null);
+
+  if ("allowedModels" in body) patch.allowed_models = list("allowedModels", body.allowedModels);
+  if ("allowedCombos" in body) patch.allowed_combos = list("allowedCombos", body.allowedCombos);
+  if ("maxRequestsPerMinute" in body) {
+    patch.max_requests_per_minute = number("maxRequestsPerMinute", body.maxRequestsPerMinute, 1, 100_000);
+  }
+  if ("maxRequestsPerDay" in body) {
+    patch.max_requests_per_day = number("maxRequestsPerDay", body.maxRequestsPerDay, 1, 10_000_000);
+  }
+  if ("maxTokensPerDay" in body) {
+    patch.max_tokens_per_day = number("maxTokensPerDay", body.maxTokensPerDay, 1, 1_000_000_000);
+  }
+  if ("maxConcurrent" in body) {
+    patch.max_concurrent = number("maxConcurrent", body.maxConcurrent, 1, 10_000);
+  }
+  return patch;
+}
+
+function hasPolicyFields(body: Record<string, unknown>): boolean {
+  return Object.keys(POLICY_FIELDS).some((field) => field in body);
 }
 
 export async function handleKeyRoutes(
@@ -65,7 +99,7 @@ export async function handleKeyRoutes(
       keyHash: generated.keyHash,
       keyPrefix: generated.keyPrefix,
       expiresAt: expiresInDays ? new Date(Date.now() + expiresInDays * 864e5).toISOString() : null,
-      policy: readPolicy(body),
+      policy: readPolicyPatch(body),
     });
     await recordAudit(env.DB, {
       actor: admin.email,
@@ -96,15 +130,8 @@ export async function handleKeyRoutes(
     if (body.expiresAt !== undefined) {
       await setApiKeyExpiry(env.DB, id, optionalString(body.expiresAt, "expiresAt") ?? null);
     }
-    if (
-      body.allowedModels !== undefined ||
-      body.allowedCombos !== undefined ||
-      body.maxRequestsPerMinute !== undefined ||
-      body.maxRequestsPerDay !== undefined ||
-      body.maxTokensPerDay !== undefined ||
-      body.maxConcurrent !== undefined
-    ) {
-      await updateApiKeyPolicy(env.DB, id, readPolicy(body));
+    if (hasPolicyFields(body)) {
+      await updateApiKeyPolicy(env.DB, id, readPolicyPatch(body));
     }
     await recordAudit(env.DB, { actor: admin.email, action: "api_key.updated", target: existing.name });
     return json({ ok: true });
@@ -135,6 +162,10 @@ export async function handleKeyRoutes(
     const existing = await getApiKeyById(env.DB, rotateId);
     if (!existing) throw GatewayError.notFound("API key not found");
     const body = asObject(await readJson(ctx.request).catch(() => ({})));
+    // A rotation replaces the secret, not the policy: the replacement inherits every restriction of
+    // the key it replaces unless the request names a field explicitly.
+    const previous = await getApiKeyPolicy(env.DB, rotateId);
+    const { key_id: _keyId, ...inherited } = previous;
     const generated = await generateClientKey(CLIENT_KEY_PREFIX);
     await revokeApiKey(env.DB, rotateId);
     await createApiKey(env.DB, {
@@ -143,7 +174,7 @@ export async function handleKeyRoutes(
       keyHash: generated.keyHash,
       keyPrefix: generated.keyPrefix,
       expiresAt: existing.expires_at,
-      policy: readPolicy(body),
+      policy: { ...inherited, ...readPolicyPatch(body) },
     });
     await recordAudit(env.DB, { actor: admin.email, action: "api_key.rotated", target: existing.name });
     return json({

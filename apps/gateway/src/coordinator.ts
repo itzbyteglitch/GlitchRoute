@@ -78,7 +78,9 @@ export class Coordinator implements DurableObject {
           await this.state.storage.put("counters", counters);
           return reply({ ok: false, reason: "concurrency", retryAfter: 5 } satisfies AcquireResult);
         }
-        if (input.tokensPerDay && counters.tokenCount >= input.tokensPerDay) {
+        // Reject what cannot fit, not only what is already exhausted: a request with a large
+        // output allowance would otherwise pass a nearly empty quota and overspend it.
+        if (input.tokensPerDay && counters.tokenCount + (input.estimatedTokens ?? 0) > input.tokensPerDay) {
           await this.state.storage.put("counters", counters);
           return reply({ ok: false, reason: "quota_exceeded", retryAfter: 3600 } satisfies AcquireResult);
         }
@@ -101,7 +103,7 @@ export class Coordinator implements DurableObject {
       }
       case "tokens": {
         const counters = await this.counters();
-        counters.tokenCount += Number(body.tokens ?? 0);
+        counters.tokenCount = Math.max(0, counters.tokenCount + Number(body.tokens ?? 0));
         await this.state.storage.put("counters", counters);
         return reply({ ok: true, tokens: counters.tokenCount });
       }

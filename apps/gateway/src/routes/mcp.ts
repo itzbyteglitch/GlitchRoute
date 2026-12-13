@@ -2,6 +2,7 @@ import { GatewayError, asObject } from "@glitchroute/shared";
 import { listAccounts, listCombos, listModels, listProviders } from "@glitchroute/storage";
 import { parseOpenAiChat } from "@glitchroute/protocols";
 import { assertModelAllowed, type ClientIdentity } from "../auth/client";
+import { assertRouteAllowed } from "../auth/policy";
 import type { Env, RequestContext } from "../env";
 import { json } from "../http";
 import { planRoute, runCompletion } from "../execution/executor";
@@ -100,7 +101,8 @@ async function callTool(env: Env, ctx: RequestContext, identity: ClientIdentity,
     const prompt = typeof args.prompt === "string" ? args.prompt : "";
     if (!prompt) throw GatewayError.badRequest('"prompt" is required');
     assertModelAllowed(identity, model);
-    const route = await planRoute(env, model);
+    const planned = await planRoute(env, model);
+    const route = { ...planned, candidates: assertRouteAllowed(identity, planned) };
     return toolText(
       JSON.stringify(
         {

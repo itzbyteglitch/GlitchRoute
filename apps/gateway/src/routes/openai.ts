@@ -1,11 +1,13 @@
 import { GatewayError, ROUTING_PROFILES, asObject } from "@glitchroute/shared";
 import { parseOpenAiChat, toOpenAiModels } from "@glitchroute/protocols";
 import { listAliases, listCombos, listModels, loadRoutingInput, bool } from "@glitchroute/storage";
+import { safeFetch } from "@glitchroute/providers";
 import { assertModelAllowed, type ClientIdentity } from "../auth/client";
+import { assertRouteAllowed } from "../auth/policy";
 import type { Env, RequestContext } from "../env";
 import { json, readJson } from "../http";
 import { runCompletion } from "../execution/executor";
-import { reserveSlot, releaseOnStreamEnd } from "../execution/guard";
+import { reserveTokens } from "../execution/quota";
 
 export async function handleChatCompletions(
   env: Env,
@@ -15,14 +17,8 @@ export async function handleChatCompletions(
   const body = await readJson(ctx.request);
   const canonical = parseOpenAiChat(body);
   assertModelAllowed(identity, canonical.model);
-  const lease = await reserveSlot(env, identity, Math.ceil(JSON.stringify(body).length / 4));
-  try {
-    const response = await runCompletion({ env, ctx, canonical, clientProtocol: "openai", identity });
-    return canonical.stream ? releaseOnStreamEnd(response, lease.release) : response;
-  } catch (error) {
-    await lease.release();
-    throw error;
-  }
+  // Quota reservation and reconciliation live in runCompletion, so every protocol shares them.
+  return runCompletion({ env, ctx, canonical, clientProtocol: "openai", identity });
 }
 
 export async function handleModels(env: Env): Promise<Response> {
@@ -72,12 +68,18 @@ export async function handleEmbeddings(
     throw GatewayError.badRequest('"input" must be a string or array of strings');
   }
   const inputs = Array.isArray(input) ? input.map(String) : [String(input)];
-  const lease = await reserveSlot(env, identity, inputs.join("").length);
+  const promptTokens = Math.ceil(inputs.join("").length / 4);
+  const reservation = await reserveTokens(env, identity, { promptTokens });
   try {
     const response = await runEmbeddings(env, ctx, identity, model, inputs);
+    await reservation.settle(
+      { promptTokens, completionTokens: 0, totalTokens: promptTokens },
+      "completed",
+    );
     return response;
-  } finally {
-    await lease.release();
+  } catch (error) {
+    await reservation.settle(null, "unused");
+    throw error;
   }
 }
 
@@ -118,7 +120,13 @@ async function runEmbeddings(
       "No embedding-capable model is configured. Add an embedding model (for example text-embedding-3-small) and an account.",
     );
   }
-  const selection = selectCandidate(candidates, {
+  // Embeddings never pass through runCompletion, so the key's policy is applied here instead.
+  const permitted = assertRouteAllowed(identity, {
+    kind: model === "auto" ? "auto" : "model",
+    label: model,
+    candidates,
+  });
+  const selection = selectCandidate(permitted, {
     strategy: "auto",
     requestedModel: model,
     stream: false,
@@ -150,7 +158,7 @@ async function runEmbeddings(
     return json({ object: "list", model, data: vectors.map((embedding, index) => ({ object: "embedding", index, embedding })), usage: { prompt_tokens: promptTokens, total_tokens: promptTokens } });
   }
   const credential = await credentialForAccount(env, providerRow as never, accountRow as never);
-  const response = await fetch(`${candidate.baseUrl.replace(/\/+$/, "")}/embeddings`, {
+  const response = await safeFetch(`${candidate.baseUrl.replace(/\/+$/, "")}/embeddings`, {
     method: "POST",
     headers: {
       "content-type": "application/json",
@@ -240,8 +248,7 @@ export async function handleResponses(
     ...(typeof body.temperature === "number" ? { temperature: body.temperature } : {}),
   });
   assertModelAllowed(identity, canonical.model);
-  const lease = await reserveSlot(env, identity, Math.ceil(JSON.stringify(body).length / 4));
-  try {
+  {
     const response = await runCompletion({
       env,
       ctx,
@@ -279,7 +286,5 @@ export async function handleResponses(
         total_tokens: completion.usage.total_tokens,
       },
     });
-  } finally {
-    await lease.release();
   }
 }

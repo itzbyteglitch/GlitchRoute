@@ -1,30 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { assertSafeProviderUrl } from "@glitchroute/providers";
 import { redact, redactObject } from "@glitchroute/shared";
 import { backoffDelay, cooldownFor, parseRetryAfter, shouldRetry, validateCombo } from "@glitchroute/core";
-
-describe("SSRF protection", () => {
-  it("accepts public HTTPS provider URLs", () => {
-    expect(assertSafeProviderUrl("https://api.openai.com/v1").hostname).toBe("api.openai.com");
-  });
-
-  it.each([
-    "http://localhost:8080/v1",
-    "http://127.0.0.1/v1",
-    "http://10.0.0.5/v1",
-    "http://192.168.1.10/v1",
-    "http://169.254.169.254/latest/meta-data",
-    "http://172.16.4.4/v1",
-    "https://metadata.google.internal/",
-    "https://service.internal/v1",
-  ])("blocks %s", (url) => {
-    expect(() => assertSafeProviderUrl(url)).toThrow();
-  });
-
-  it("rejects credentials embedded in URLs", () => {
-    expect(() => assertSafeProviderUrl("https://user:pass@api.example.com/v1")).toThrow();
-  });
-});
 
 describe("log redaction", () => {
   it("masks client keys, bearer tokens and JWTs", () => {

@@ -1,5 +1,5 @@
 import { asObject, optionalString, requireString } from "@glitchroute/shared";
-import { authenticateAdmin, bootstrapAdmin, changePassword, loginAdmin, logoutAdmin, requireAdmin } from "../auth/admin";
+import { authenticateAdmin, bootstrapAdmin, changePassword, loginAdmin, logoutAdmin, requireAdmin, revokeEverySession } from "../auth/admin";
 import type { Env, RequestContext } from "../env";
 import { ensurePlaygroundKey } from "../services/playground";
 import { json, readJson } from "../http";
@@ -64,6 +64,14 @@ export async function handleAuthRoutes(
       newPassword: requireString(body.newPassword, "newPassword", { min: 12, max: 200 }),
     });
     return json({ ok: true, message: "Password changed. All sessions were revoked; sign in again." });
+  }
+
+  if (path === "/admin/api/auth/sessions/revoke-all" && ctx.request.method === "POST") {
+    const admin = await requireAdmin(env, ctx.request);
+    await revokeEverySession(env, admin);
+    // The caller's own session is included, so the browser is signed out as well.
+    const cookies = await logoutAdmin(env, admin);
+    return json({ ok: true, message: "Every administrator session was revoked. Sign in again." }, 200, {}, cookies);
   }
 
   if (path === "/admin/api/auth/me" && ctx.request.method === "GET") {

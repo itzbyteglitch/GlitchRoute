@@ -417,7 +417,6 @@ export async function handleCatalogRoutes(
       system: {
         environment: env.ENVIRONMENT ?? "production",
         encryptionConfigured: Boolean(env.ENCRYPTION_KEY),
-        sessionSecretConfigured: Boolean(env.SESSION_SECRET),
         bootstrapEnabled: Boolean(env.BOOTSTRAP_TOKEN),
         oauthConfigured: Boolean(env.GOOGLE_OAUTH_CLIENT_ID),
         runtime: "cloudflare-workers",

@@ -8,7 +8,6 @@ export interface Env {
   ASSETS?: Fetcher;
   ENVIRONMENT?: string;
   ENCRYPTION_KEY: string;
-  SESSION_SECRET: string;
   BOOTSTRAP_TOKEN?: string;
   GOOGLE_OAUTH_CLIENT_ID?: string;
   GOOGLE_OAUTH_CLIENT_SECRET?: string;

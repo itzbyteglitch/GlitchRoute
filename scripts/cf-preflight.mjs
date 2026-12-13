@@ -21,7 +21,7 @@ import { describeBindings } from "./lib/jsonc.mjs";
 installFailureHandler();
 
 /** Runtime contract from apps/gateway/src/env.ts: the Worker cannot start without these. */
-const REQUIRED_SECRETS = ["ENCRYPTION_KEY", "SESSION_SECRET"];
+const REQUIRED_SECRETS = ["ENCRYPTION_KEY"];
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const args = new Set(process.argv.slice(2));

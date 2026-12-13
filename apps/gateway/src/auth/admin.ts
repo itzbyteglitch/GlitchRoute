@@ -177,6 +177,12 @@ export async function logoutAdmin(env: Env, ctx: AdminContext) {
   ];
 }
 
+/** Signs every administrator session out at once, including the caller's. */
+export async function revokeEverySession(env: Env, ctx: AdminContext) {
+  await revokeAllSessions(env.DB, ctx.adminId);
+  await recordAudit(env.DB, { actor: ctx.email, action: "admin.sessions_revoked" });
+}
+
 export async function changePassword(
   env: Env,
   ctx: AdminContext,

@@ -7,7 +7,7 @@ import {
   requireString,
 } from "@glitchroute/shared";
 import { parseOpenAiChat } from "@glitchroute/protocols";
-import { assertSafeProviderUrl } from "@glitchroute/providers";
+import { assertSafeProviderUrl, safeFetch } from "@glitchroute/providers";
 import {
   createPlaygroundEndpoint,
   deletePlaygroundEndpoint,
@@ -49,9 +49,9 @@ function readHeaders(value: unknown): Record<string, string> {
   return out;
 }
 
-function baseUrlFrom(value: unknown): string {
+async function baseUrlFrom(value: unknown): Promise<string> {
   const raw = requireString(value, "baseUrl", { min: 8, max: 500 });
-  const url = assertSafeProviderUrl(raw);
+  const url = await assertSafeProviderUrl(raw);
   return url.toString().replace(/\/+$/, "");
 }
 
@@ -166,7 +166,7 @@ export async function handlePlaygroundRoutes(
     const body = asObject(await readJson(ctx.request));
     const row = await createPlaygroundEndpoint(env.DB, {
       name: requireString(body.name, "name", { min: 1, max: 120 }),
-      baseUrl: baseUrlFrom(body.baseUrl),
+      baseUrl: await baseUrlFrom(body.baseUrl),
       protocol: optionalString(body.protocol, "protocol", 20) ?? "openai",
       defaultModel: optionalString(body.defaultModel, "defaultModel", 200) ?? null,
       headers: readHeaders(body.headers),
@@ -181,7 +181,7 @@ export async function handlePlaygroundRoutes(
     const body = asObject(await readJson(ctx.request));
     const ok = await updatePlaygroundEndpoint(env.DB, id, {
       name: optionalString(body.name, "name", 120),
-      baseUrl: body.baseUrl === undefined ? undefined : baseUrlFrom(body.baseUrl),
+      baseUrl: body.baseUrl === undefined ? undefined : await baseUrlFrom(body.baseUrl),
       protocol: optionalString(body.protocol, "protocol", 20),
       defaultModel:
         body.defaultModel === null ? null : optionalString(body.defaultModel, "defaultModel", 200),
@@ -225,7 +225,7 @@ export async function handlePlaygroundRoutes(
     if (!row) throw GatewayError.notFound("Endpoint not found");
     try {
       const credential = await credentialFor(env, testId);
-      const response = await fetch(`${row.base_url}/models`, {
+      const response = await safeFetch(`${row.base_url}/models`, {
         headers: authHeaders(row.protocol, credential, JSON.parse(row.headers ?? "{}")),
         signal: AbortSignal.timeout(10_000),
       });
@@ -245,7 +245,7 @@ export async function handlePlaygroundRoutes(
     if (!row) throw GatewayError.notFound("Endpoint not found");
     const credential = await credentialFor(env, modelsId);
     try {
-      const response = await fetch(`${row.base_url}/models`, {
+      const response = await safeFetch(`${row.base_url}/models`, {
         headers: authHeaders(row.protocol, credential, JSON.parse(row.headers ?? "{}")),
         signal: AbortSignal.timeout(15_000),
       });
@@ -269,7 +269,7 @@ export async function handlePlaygroundRoutes(
       throw GatewayError.badRequest("This endpoint has no saved credential. Send the request directly from the browser instead.");
     }
     const body = await readJson(ctx.request);
-    const upstream = await fetch(`${row.base_url}/chat/completions`, {
+    const upstream = await safeFetch(`${row.base_url}/chat/completions`, {
       method: "POST",
       headers: authHeaders(row.protocol, credential, JSON.parse(row.headers ?? "{}")),
       body: JSON.stringify(body),

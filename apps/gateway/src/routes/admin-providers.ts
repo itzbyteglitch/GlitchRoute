@@ -127,7 +127,7 @@ export async function handleProviderRoutes(
     const catalog = getProviderDefinition(catalogId);
     const baseUrlRaw = optionalString(body.baseUrl, "baseUrl") ?? catalog?.baseUrl ?? "";
     if (!baseUrlRaw) throw GatewayError.badRequest('"baseUrl" is required for custom providers');
-    assertSafeProviderUrl(baseUrlRaw);
+    await assertSafeProviderUrl(baseUrlRaw);
     const name = optionalString(body.name, "name") ?? catalog?.name ?? "Custom provider";
     const providerId = await createProvider(env.DB, {
       catalogId: catalog?.id ?? CUSTOM_PROVIDER_ID,
@@ -173,7 +173,7 @@ export async function handleProviderRoutes(
   if (providerId && method === "PATCH") {
     const admin = await requireAdmin(env, ctx.request);
     const body = asObject(await readJson(ctx.request));
-    if (typeof body.baseUrl === "string") assertSafeProviderUrl(body.baseUrl);
+    if (typeof body.baseUrl === "string") await assertSafeProviderUrl(body.baseUrl);
     const ok = await updateProvider(env.DB, providerId, {
       name: optionalString(body.name, "name"),
       baseUrl: optionalString(body.baseUrl, "baseUrl")?.replace(/\/+$/, ""),

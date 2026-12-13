@@ -5,6 +5,7 @@ import {
   type ApiKeyPolicy,
   type ApiKeyRow,
 } from "@glitchroute/storage";
+import { assertIdentifierAllowed } from "./policy";
 
 export interface ClientIdentity {
   key: ApiKeyRow;
@@ -50,10 +51,10 @@ export async function authenticateClient(
   return { key: match, policy };
 }
 
+/**
+ * Early rejection of an explicit model name. The authoritative check runs on the resolved route in
+ * the executor, because aliases, combos and `auto` only name a model after routing.
+ */
 export function assertModelAllowed(identity: ClientIdentity, model: string) {
-  const allowed = identity.policy.allowed_models;
-  if (!allowed || allowed.length === 0) return;
-  if (!allowed.includes(model)) {
-    throw GatewayError.forbidden(`This API key is not permitted to use model "${model}"`);
-  }
+  assertIdentifierAllowed(identity, model);
 }

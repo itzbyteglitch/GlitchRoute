@@ -72,8 +72,8 @@ export async function createApiKey(
     )
     .bind(
       input.keyId,
-      policy.allowed_models ? JSON.stringify(policy.allowed_models) : null,
-      policy.allowed_combos ? JSON.stringify(policy.allowed_combos) : null,
+      isUnrestrictedList(policy.allowed_models) ? null : JSON.stringify(policy.allowed_models),
+      isUnrestrictedList(policy.allowed_combos) ? null : JSON.stringify(policy.allowed_combos),
       policy.max_requests_per_minute ?? null,
       policy.max_requests_per_day ?? null,
       policy.max_tokens_per_day ?? null,
@@ -141,13 +141,34 @@ export async function getApiKeyPolicy(db: D1Database, keyId: string): Promise<Ap
   };
 }
 
+/** A patch key that is absent means "leave it alone"; an explicit `null` means "clear it". */
+export type ApiKeyPolicyPatch = Partial<Omit<ApiKeyPolicy, "key_id">>;
+
+function isUnrestrictedList(value: string[] | null): boolean {
+  return value === null || value.length === 0;
+}
+
+/**
+ * Merges a patch over the stored policy. `undefined` leaves a field untouched, `null` clears it and
+ * an empty list is stored as `null` because both mean "no restriction" to the authorizer.
+ */
 export async function updateApiKeyPolicy(
   db: D1Database,
   keyId: string,
-  policy: Partial<Omit<ApiKeyPolicy, "key_id">>,
+  patch: ApiKeyPolicyPatch,
 ) {
   const current = await getApiKeyPolicy(db, keyId);
-  const merged = { ...current, ...policy };
+  const merged = {
+    allowed_models: patch.allowed_models === undefined ? current.allowed_models : patch.allowed_models,
+    allowed_combos: patch.allowed_combos === undefined ? current.allowed_combos : patch.allowed_combos,
+    max_requests_per_minute:
+      patch.max_requests_per_minute === undefined ? current.max_requests_per_minute : patch.max_requests_per_minute,
+    max_requests_per_day:
+      patch.max_requests_per_day === undefined ? current.max_requests_per_day : patch.max_requests_per_day,
+    max_tokens_per_day:
+      patch.max_tokens_per_day === undefined ? current.max_tokens_per_day : patch.max_tokens_per_day,
+    max_concurrent: patch.max_concurrent === undefined ? current.max_concurrent : patch.max_concurrent,
+  };
   await db
     .prepare(
       `INSERT INTO api_key_policies (key_id, allowed_models, allowed_combos, max_requests_per_minute, max_requests_per_day, max_tokens_per_day, max_concurrent, updated_at)
@@ -163,8 +184,8 @@ export async function updateApiKeyPolicy(
     )
     .bind(
       keyId,
-      merged.allowed_models ? JSON.stringify(merged.allowed_models) : null,
-      merged.allowed_combos ? JSON.stringify(merged.allowed_combos) : null,
+      isUnrestrictedList(merged.allowed_models) ? null : JSON.stringify(merged.allowed_models),
+      isUnrestrictedList(merged.allowed_combos) ? null : JSON.stringify(merged.allowed_combos),
       merged.max_requests_per_minute ?? null,
       merged.max_requests_per_day ?? null,
       merged.max_tokens_per_day ?? null,

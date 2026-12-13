@@ -1,11 +1,10 @@
 import { GatewayError, asObject } from "@glitchroute/shared";
-import { estimateTokens, parseGeminiGenerateContent } from "@glitchroute/protocols";
+import { parseGeminiGenerateContent } from "@glitchroute/protocols";
 import { bool, listModels } from "@glitchroute/storage";
 import { assertModelAllowed, type ClientIdentity } from "../auth/client";
 import type { Env, RequestContext } from "../env";
 import { json, readJson } from "../http";
 import { runCompletion } from "../execution/executor";
-import { reserveSlot, releaseOnStreamEnd } from "../execution/guard";
 
 /** Handles /v1beta/models/{model}:{method} requests. */
 export async function handleGeminiModelRoute(
@@ -29,20 +28,7 @@ export async function handleGeminiModelRoute(
 
   const canonical = parseGeminiGenerateContent(await readJson(ctx.request), model);
   canonical.stream = method === "streamGenerateContent";
-  const lease = await reserveSlot(env, identity, estimateTokens(canonical));
-  try {
-    const response = await runCompletion({
-      env,
-      ctx,
-      canonical,
-      clientProtocol: "gemini",
-      identity,
-    });
-    return canonical.stream ? releaseOnStreamEnd(response, lease.release) : response;
-  } catch (error) {
-    await lease.release();
-    throw error;
-  }
+  return runCompletion({ env, ctx, canonical, clientProtocol: "gemini", identity });
 }
 
 export async function handleGeminiModels(env: Env): Promise<Response> {

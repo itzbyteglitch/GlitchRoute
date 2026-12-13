@@ -78,6 +78,19 @@ export async function handleDataRoutes(
 
   if (path === "/admin/api/backups" && method === "POST") {
     const admin = await requireAdmin(env, ctx.request);
+    if (!snapshotsAvailable(env)) {
+      // R2 is an optional binding. Without it the feature degrades to the JSON export rather than
+      // failing as an internal error, so no deployment depends on R2 existing.
+      return json(
+        {
+          error: {
+            type: "unavailable",
+            message: "R2 snapshots are not configured for this deployment; use the JSON export instead",
+          },
+        },
+        501,
+      );
+    }
     const body = asObject(await readJson(ctx.request).catch(() => ({})));
     const reason = typeof body.reason === "string" && body.reason ? body.reason.slice(0, 60) : "manual";
     const snapshot = await createSnapshot(env, reason);

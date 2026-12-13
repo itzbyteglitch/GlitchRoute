@@ -21,7 +21,7 @@ Placeholders in this document are written as `<UPPER_CASE>`. Nothing here is a r
 | KV namespace | `glitchroute-cache` | `CACHE` | cache, short-lived state |
 | Durable Object class | `Coordinator` | `COORDINATOR` | atomic quota and rate-limit state, SQLite-backed |
 | Workers AI | account-level | `AI` | keyless inference and embeddings |
-| Secrets | `ENCRYPTION_KEY`, `SESSION_SECRET` | — | never in Git, never in `vars` |
+| Secrets | `ENCRYPTION_KEY` | — | never in Git, never in `vars` |
 
 Optional, not created by this project: R2 bucket `glitchroute-backups` (`BACKUPS`), Gemini OAuth
 credentials, `BOOTSTRAP_TOKEN`, `PUBLIC_BASE_URL`.
@@ -44,7 +44,9 @@ works; the point is that the ids end up in your local config, not in the reposit
 4. **Secrets** → after the first deploy, *Worker → Settings → Variables and Secrets → Add*, type
    **Secret**:
    - `ENCRYPTION_KEY` — 32 bytes, base64url: `openssl rand -base64 32 | tr '+/' '-_'`
-   - `SESSION_SECRET` — any long random string
+   That is the only secret the code reads. Administrator sessions are opaque random tokens hashed
+   into D1, so there is no session-signing key to set or rotate; an installation created before this
+   change may still carry an unused `SESSION_SECRET`, which can be deleted at any time.
    Secrets are write-only in the dashboard: you can replace one, never read it back.
 5. **Custom domain / routes** → *Worker → Settings → Domains & Routes*. Add the domain here, not in
    `wrangler.jsonc`. This project ships no `routes` entry, so Wrangler never touches them. The
@@ -73,7 +75,6 @@ not a configuration change.
 | `ENVIRONMENT` | `string` | `vars` |
 | `GLITCHROUTE_PUBLIC_MODE` | `string` | `vars`, also baked into the dashboard build |
 | `ENCRYPTION_KEY` | `string` | secret |
-| `SESSION_SECRET` | `string` | secret |
 | `BOOTSTRAP_TOKEN` | `string?` | secret, optional |
 | `GOOGLE_OAUTH_CLIENT_ID` / `_SECRET` | `string?` | secrets, optional |
 | `PUBLIC_BASE_URL` | `string?` | var, optional |
@@ -173,11 +174,10 @@ scripts:
 
 ```bash
 wrangler secret put ENCRYPTION_KEY --name glitchroute
-wrangler secret put SESSION_SECRET --name glitchroute
 ```
 
-`wrangler deploy` does not touch existing secrets. Preflight verifies that both required secrets
-exist by name (it never reads a value — the API returns names only) and stops with the exact command
+`wrangler deploy` does not touch existing secrets. Preflight verifies that the required secret
+exists by name (it never reads a value — the API returns names only) and stops with the exact command
 to run if one is missing.
 
 Non-secret configuration (`ENVIRONMENT`, `GLITCHROUTE_PUBLIC_MODE`) lives in `vars`. `keep_vars:
@@ -237,7 +237,7 @@ pnpm deploy      # build + preflight + deploy + verify
    - checks the KV namespace id resolves;
    - compares every binding against the live Worker: a different id is an error (the deploy would
      rebind production), an undeclared production binding is an error (the deploy would delete it);
-   - checks `ENCRYPTION_KEY` and `SESSION_SECRET` exist by name;
+   - checks `ENCRYPTION_KEY` exists by name;
    - prints the target — worker, masked account, compat date, bindings, secrets, vars — and asks you
      to type the worker name. Non-interactive shells must set `CF_DEPLOY_CONFIRM=1`;
    - writes `.wrangler/preflight.json`, the baseline the next step compares against.

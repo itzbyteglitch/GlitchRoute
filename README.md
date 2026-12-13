@@ -144,7 +144,6 @@ pnpm cf:config --from-remote      # or: cp wrangler.jsonc.example wrangler.jsonc
 
 # secrets live in the dashboard or here - never in the repository
 wrangler secret put ENCRYPTION_KEY
-wrangler secret put SESSION_SECRET
 
 # schema, then a checked deployment
 pnpm db:migrate:remote

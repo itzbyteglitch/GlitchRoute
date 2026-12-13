@@ -3,7 +3,6 @@ import { assertModelAllowed, type ClientIdentity } from "../auth/client";
 import type { Env, RequestContext } from "../env";
 import { json, readJson } from "../http";
 import { runCompletion } from "../execution/executor";
-import { reserveSlot, releaseOnStreamEnd } from "../execution/guard";
 
 export async function handleMessages(
   env: Env,
@@ -13,20 +12,7 @@ export async function handleMessages(
   const body = await readJson(ctx.request);
   const canonical = parseAnthropicMessages(body);
   assertModelAllowed(identity, canonical.model);
-  const lease = await reserveSlot(env, identity, estimateTokens(canonical));
-  try {
-    const response = await runCompletion({
-      env,
-      ctx,
-      canonical,
-      clientProtocol: "anthropic",
-      identity,
-    });
-    return canonical.stream ? releaseOnStreamEnd(response, lease.release) : response;
-  } catch (error) {
-    await lease.release();
-    throw error;
-  }
+  return runCompletion({ env, ctx, canonical, clientProtocol: "anthropic", identity });
 }
 
 export async function handleCountTokens(

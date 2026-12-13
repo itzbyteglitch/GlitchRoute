@@ -17,6 +17,8 @@ export interface StreamingInput {
   started: number;
   attempts: number;
   cost: (usage: CanonicalUsage) => number;
+  /** Called once the upstream stream ends, so the caller can reconcile the token reservation. */
+  onUsage?: (usage: CanonicalUsage) => void | Promise<void>;
 }
 
 function normalizeFinish(reason: string): string {
@@ -108,6 +110,7 @@ export function streamingResponse(input: StreamingInput): Response {
       buffer = "";
       for (const chunk of encoder.end(finishReason, usage)) controller.enqueue(chunk);
       await finalize();
+      await input.onUsage?.(usage);
     },
   });
 

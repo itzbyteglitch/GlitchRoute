@@ -41,7 +41,10 @@
     "bindings": [{ "name": "COORDINATOR", "class_name": "Coordinator" }]
   },
   "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Coordinator"] }],
-  "vars": { "ENVIRONMENT": "production" },
+  // Presentation switch, mirrored at build time (the dashboard bakes it into the bundle) so an
+  // unauthenticated visitor gets the public landing page instead of the sign-in screen. Sign-in
+  // stays reachable at /signin; it is simply not linked from the public site.
+  "vars": { "ENVIRONMENT": "production", "GLITCHROUTE_PUBLIC_MODE": "1" },
   "observability": { "enabled": true },
   "triggers": { "crons": ["*/5 * * * *", "17 3 * * *"] }
 }

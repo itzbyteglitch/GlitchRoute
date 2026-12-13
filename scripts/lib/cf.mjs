@@ -82,6 +82,11 @@ export async function liveWorker(account, name) {
   return settings;
 }
 
+export async function liveDomains(account, workerName) {
+  const domains = await api(`/accounts/${account}/workers/domains`);
+  return (domains ?? []).filter((entry) => entry.service === workerName).map((entry) => entry.hostname);
+}
+
 export async function liveSecretNames(account, name) {
   const secrets = await api(`/accounts/${account}/workers/scripts/${name}/secrets`);
   return secrets.map((entry) => entry.name).sort();

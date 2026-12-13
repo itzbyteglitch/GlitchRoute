@@ -91,7 +91,7 @@ describe("public examples", () => {
 
   it("uses placeholders instead of the live host in copyable examples", () => {
     for (const source of [landing, docs, readme]) {
-      expect(source).not.toContain("https://glitchroute.itzbyteglitch.workers.dev/v1");
+      expect(source).not.toContain("https://glitchroute.itzbyteglitch.eu.cc/v1");
       expect(source).not.toContain("sk_gr_...");
     }
     expect(docs).toContain("YOUR_GLITCHROUTE_DOMAIN");

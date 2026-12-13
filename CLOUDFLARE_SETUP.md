@@ -47,7 +47,11 @@ works; the point is that the ids end up in your local config, not in the reposit
    - `SESSION_SECRET` — any long random string
    Secrets are write-only in the dashboard: you can replace one, never read it back.
 5. **Custom domain / routes** → *Worker → Settings → Domains & Routes*. Add the domain here, not in
-   `wrangler.jsonc`. This project ships no `routes` entry, so Wrangler never touches them.
+   `wrangler.jsonc`. This project ships no `routes` entry, so Wrangler never touches them. The
+   production deployment answers on `https://glitchroute.itzbyteglitch.eu.cc`.
+   Turning the `workers.dev` route off is *not* a dashboard setting that survives: it is pinned in
+   the config as `"workers_dev": false` (and `"preview_urls": false`), because Wrangler re-enables
+   both on every upload. Leave those two lines alone.
 
 Nothing in the dashboard can create the Durable Object class: it is declared by the migration in
 `wrangler.jsonc` and applied on deploy. See §4.
@@ -98,6 +102,7 @@ reads from the configuration file, and the uploaded set *replaces* the Worker's 
 | Var in `vars` | Yes — config value wins | `wrangler.jsonc` |
 | Var added only in the dashboard | **Yes, with `keep_vars: true`**; deleted without it | dashboard |
 | Custom domain / route | **Yes** — Wrangler only writes routes declared in config | dashboard |
+| `workers.dev` route, preview URLs | **No** — re-enabled on every upload unless pinned | `wrangler.jsonc` |
 | Compatibility date, crons, observability | No — config wins | `wrangler.jsonc` |
 
 Wrangler 3 had a `keep_bindings` option for the first four rows. **It is not in the 4.172 schema**
@@ -108,7 +113,11 @@ has a binding the config does not declare — that deploy would delete it.
 
 Consequence, stated plainly: **bindings are deployment-time configuration**. The dashboard is where
 you create and inspect resources; the config is where the binding is declared. Vars, secrets and
-domains are genuinely dashboard-managed.
+domains are genuinely dashboard-managed — with one exception worth remembering, because it looks
+like a domain but is not one: the `workers.dev` route and preview URLs are script settings, and
+Wrangler switches them back on at every upload unless `"workers_dev": false` and
+`"preview_urls": false` are in the config. An unpinned config gives a Worker with a custom domain a
+second, stale address, which is exactly what `pnpm cf:preflight` now refuses to deploy.
 
 ### D1
 

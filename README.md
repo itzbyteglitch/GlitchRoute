@@ -1,7 +1,7 @@
 <h1 align="center">GlitchRoute</h1>
 
 <p align="center">
-  <a href="https://glitchroute.itzbyteglitch.workers.dev"><img alt="Live on Cloudflare Workers" src="https://img.shields.io/badge/Live-glitchroute.itzbyteglitch.workers.dev-F38020?style=for-the-badge&logo=cloudflare&logoColor=white"></a>
+  <a href="https://glitchroute.itzbyteglitch.eu.cc"><img alt="Live on Cloudflare Workers" src="https://img.shields.io/badge/Live-glitchroute.itzbyteglitch.eu.cc-F38020?style=for-the-badge&logo=cloudflare&logoColor=white"></a>
   <img alt="Cloudflare Workers" src="https://img.shields.io/badge/Cloudflare_Workers-F38020?style=for-the-badge&logo=cloudflareworkers&logoColor=white">
   <img alt="Cloudflare D1" src="https://img.shields.io/badge/Cloudflare_D1-F38020?style=for-the-badge&logo=cloudflare&logoColor=white">
   <img alt="Cloudflare KV" src="https://img.shields.io/badge/Cloudflare_KV-F38020?style=for-the-badge&logo=cloudflare&logoColor=white">
@@ -33,7 +33,7 @@ It runs entirely on Cloudflare: a Worker for the gateway and admin API, D1 for r
 cache, Durable Objects for atomic rate-limit and quota state, and Workers AI as a keyless provider.
 There is no VPS, container host or Node server to operate.
 
-Live deployment: <https://glitchroute.itzbyteglitch.workers.dev>
+Live deployment: <https://glitchroute.itzbyteglitch.eu.cc>
 
 One administrator owns the installation and issues client keys. There is no registration, no
 multi-tenancy and no customer account system, because none of that earns its keep for a gateway

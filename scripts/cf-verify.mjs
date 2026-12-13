@@ -12,7 +12,7 @@
 import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { api, bindingSummary, liveSecretNames, liveWorker, requireAccount, installFailureHandler } from "./lib/cf.mjs";
+import { api, bindingSummary, liveDomains, liveSecretNames, liveWorker, requireAccount, installFailureHandler } from "./lib/cf.mjs";
 
 installFailureHandler();
 
@@ -39,6 +39,12 @@ for (const row of bindingSummary(live)) console.log(`  ${row.kind.padEnd(24)} ${
 console.log(`  secrets                  ${secrets.join(", ") || "(none)"}`);
 
 let url = explicitUrl;
+if (!url) {
+  // The custom domain is where the deployment actually answers; workers.dev is only a fallback for
+  // a Worker that has no domain yet.
+  const domains = await liveDomains(account, workerName).catch(() => []);
+  if (domains.length) url = `https://${domains[0]}`;
+}
 if (!url) {
   try {
     const subdomain = await api(`/accounts/${account}/workers/subdomain`);

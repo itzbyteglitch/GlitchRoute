@@ -15,7 +15,7 @@ import { access, mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { createInterface } from "node:readline/promises";
-import { api, bindingSummary, fail, liveSecretNames, liveWorker, mask, readConfig, requireAccount, installFailureHandler } from "./lib/cf.mjs";
+import { api, bindingSummary, fail, liveDomains, liveSecretNames, liveWorker, mask, readConfig, requireAccount, installFailureHandler } from "./lib/cf.mjs";
 import { describeBindings } from "./lib/jsonc.mjs";
 
 installFailureHandler();
@@ -151,6 +151,26 @@ if (live) {
   for (const name of REQUIRED_SECRETS) {
     if (!liveSecrets.includes(name)) problem(`Secret ${name} is missing from the Worker`, `wrangler secret put ${name}`);
   }
+
+  // A Worker with a custom domain has one intended address. Wrangler enables the workers.dev route
+  // and preview URLs on every upload unless the config pins them off, so an unpinned config quietly
+  // resurrects a second hostname for the same deployment.
+  const domains = await liveDomains(account, workerName).catch(() => []);
+  if (domains.length) {
+    if (config.workers_dev !== false) {
+      problem(
+        `Production answers on ${domains.join(", ")} but wrangler.jsonc does not set "workers_dev": false`,
+        "Wrangler re-enables the workers.dev route on upload, which gives the same Worker a second address. Pin it off in wrangler.jsonc.",
+      );
+    }
+    if (config.preview_urls !== false) {
+      problem(
+        `Production answers on ${domains.join(", ")} but wrangler.jsonc does not set "preview_urls": false`,
+        "Wrangler enables preview URLs on upload, which publishes every deployment on a workers.dev host. Pin it off in wrangler.jsonc.",
+      );
+    }
+  }
+  for (const hostname of domains) notes.push(`Custom domain ${hostname} is served by this Worker (dashboard-managed).`);
 }
 
 const target = [

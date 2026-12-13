@@ -13,6 +13,16 @@ function envKeys(): string[] {
   return [...body.matchAll(/^\s{2}([A-Z_][A-Z0-9_]*)\??:/gm)].map((match) => match[1] as string);
 }
 
+describe("public entry point", () => {
+  it("pins the workers.dev route and preview URLs off", () => {
+    // Wrangler re-enables both on every upload, so a Worker with a custom domain would silently
+    // regain a second address.
+    const config = parseJsonc(example);
+    expect(config.workers_dev).toBe(false);
+    expect(config.preview_urls).toBe(false);
+  });
+});
+
 describe("wrangler.jsonc.example", () => {
   it("parses as JSONC", () => {
     const config = parseJsonc(example);

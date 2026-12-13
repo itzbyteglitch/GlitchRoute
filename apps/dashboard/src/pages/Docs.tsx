@@ -216,22 +216,26 @@ pnpm build         # vite build for the dashboard`}
     body: (
       <>
         <p>
-          The Worker, D1, KV and Durable Object are all declared in <code>wrangler.jsonc</code>.
-          Create the resources once, paste their ids into the config, then deploy.
+          The Worker, D1, KV and Durable Object are all declared in{" "}
+          <code>wrangler.jsonc</code>, which stays out of the repository: it holds the database and
+          namespace ids of one account. The tracked template is <code>wrangler.jsonc.example</code>,
+          and <code>pnpm cf:config</code> fills it in.
         </p>
         <Code
           label="first deployment"
           code={`pnpm exec wrangler login
 pnpm exec wrangler d1 create glitchroute
-pnpm exec wrangler kv namespace create CACHE
-# paste database_id and the KV id into wrangler.jsonc
+pnpm exec wrangler kv namespace create glitchroute-cache
+
+# write the ids into a local, gitignored config
+pnpm cf:config --from-remote
 
 pnpm exec wrangler d1 migrations apply glitchroute --remote
 pnpm exec wrangler secret put ENCRYPTION_KEY
 pnpm exec wrangler secret put SESSION_SECRET
 pnpm exec wrangler secret put BOOTSTRAP_TOKEN
 
-pnpm build && pnpm exec wrangler deploy`}
+pnpm deploy   # build, preflight, deploy, verify`}
         />
         <h3>What gets deployed</h3>
         <table className="d-table">

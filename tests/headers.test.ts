@@ -55,7 +55,8 @@ describe("static asset headers", () => {
 });
 
 describe("worker routing", () => {
-  const config = read("wrangler.jsonc");
+  // The tracked template carries the routing structure; the real config is gitignored.
+  const config = read("wrangler.jsonc.example");
   const workerFirst = [...config.matchAll(/^\s*"(\/[^"]*)",?$/gm)].map((match) => match[1]);
 
   it("keeps static traffic off the Worker", () => {

@@ -91,7 +91,8 @@ packages/
   storage/       D1 repositories (keys, providers, catalog, telemetry)
 migrations/      D1 schema
 tests/           Vitest unit suite
-wrangler.jsonc   Worker, assets, D1, KV and Durable Object bindings
+wrangler.jsonc.example  Worker, assets, D1, KV and Durable Object bindings (structure only)
+CLOUDFLARE_SETUP.md     Account setup, bindings, secrets, safe deployment
 ```
 
 ## Requirements
@@ -114,13 +115,15 @@ pnpm dev              # Vite dev server (proxies /admin/api and /v1 to :8787)
 pnpm dev:worker       # wrangler dev, serves the Worker + built dashboard
 ```
 
-Create `.dev.vars` (never commit it) from `.env.example`:
+Copy the local configuration templates (both are gitignored, or generated):
 
+```bash
+cp .env.example .dev.vars                 # wrangler dev reads .dev.vars
+cp wrangler.jsonc.example wrangler.jsonc  # fill in your own ids, or: pnpm cf:config --from-remote
 ```
-ENCRYPTION_KEY=<32-byte base64url>
-SESSION_SECRET=<long random string>
-BOOTSTRAP_TOKEN=<one-time setup token>
-```
+
+`wrangler dev` runs against a local SQLite copy of D1, a local KV store and a local Durable Object,
+so a development server never touches production data.
 
 Apply migrations locally, then start the Worker:
 
@@ -131,24 +134,28 @@ pnpm dev:worker
 
 ## Deploying to Cloudflare
 
-```bash
-# one-time resource creation (reuse existing resources if they already exist)
-wrangler d1 create glitchroute
-wrangler kv namespace create glitchroute-cache
-# paste the returned ids into wrangler.jsonc
+The repository carries the structure, your machine carries the identifiers. `wrangler.jsonc` is
+gitignored; `wrangler.jsonc.example` is the template. Full walkthrough, including dashboard setup
+and what a deploy does and does not preserve: [CLOUDFLARE_SETUP.md](CLOUDFLARE_SETUP.md).
 
-# secrets (never committed)
+```bash
+# one-time: create D1 + KV in the dashboard, then write the ids into a local config
+pnpm cf:config --from-remote      # or: cp wrangler.jsonc.example wrangler.jsonc
+
+# secrets live in the dashboard or here - never in the repository
 wrangler secret put ENCRYPTION_KEY
 wrangler secret put SESSION_SECRET
-wrangler secret put BOOTSTRAP_TOKEN
-# optional, for Gemini OAuth
-wrangler secret put GOOGLE_OAUTH_CLIENT_ID
-wrangler secret put GOOGLE_OAUTH_CLIENT_SECRET
 
-# schema + deploy
+# schema, then a checked deployment
 pnpm db:migrate:remote
-pnpm deploy
+pnpm preview        # build + preflight + dry run, no upload
+pnpm deploy         # build + preflight + deploy + verify
 ```
+
+`pnpm deploy` stops unless the preflight agrees with the live Worker: a binding that points at a
+different database, a binding production has but the config does not declare, a missing secret or a
+missing build all fail before anything is uploaded. It prints the target and asks you to type the
+worker name.
 
 `ENCRYPTION_KEY` must decode to exactly 32 bytes of base64url. Generate one with:
 

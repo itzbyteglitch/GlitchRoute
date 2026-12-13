@@ -1,4 +1,15 @@
 {
+  // Template for the local Cloudflare configuration. Copy it to wrangler.jsonc and fill in the
+  // placeholders, or run `pnpm cf:config` (from environment variables) or
+  // `pnpm cf:config --from-remote` (read the ids from the live Worker).
+  //
+  // wrangler.jsonc is gitignored on purpose: the ids below identify one person's Cloudflare
+  // account, and they are the only account-specific values this project needs. Everything else
+  // here is structure, and structure is worth reviewing in a diff.
+  //
+  // What the dashboard owns, and what this file must therefore still declare, is documented in
+  // CLOUDFLARE_SETUP.md. Short version: secrets, vars added in the dashboard and custom domains
+  // survive a deploy; bindings do not, because Wrangler replaces the binding set on every upload.
   "$schema": "node_modules/wrangler/config-schema.json",
   "name": "glitchroute",
   "main": "apps/gateway/src/index.ts",
@@ -30,21 +41,28 @@
       "migrations_dir": "migrations"
     }
   ],
-  "kv_namespaces": [{ "binding": "CACHE", "id": "REPLACE_WITH_KV_NAMESPACE_ID" }],
+  "kv_namespaces": [
+    {
+      "binding": "CACHE",
+      "id": "REPLACE_WITH_KV_NAMESPACE_ID"
+    }
+  ],
   // Workers AI: keyless inference on this account, used by the workers-ai provider and by
   // semantic routing for prompt embeddings.
   "ai": { "binding": "AI" },
-  // Optional: R2-backed snapshots stay disabled until R2 is enabled on the account, then add
-  // { "binding": "BACKUPS", "bucket_name": "glitchroute-backups" } to r2_buckets and redeploy.
-  // "r2_buckets": [{ "binding": "BACKUPS", "bucket_name": "glitchroute-backups" }],
   "durable_objects": {
     "bindings": [{ "name": "COORDINATOR", "class_name": "Coordinator" }]
   },
+  // Migrations are deployment-time state, not runtime binding configuration: the dashboard cannot
+  // apply them, so they have to stay here even when every binding is managed in the dashboard.
   "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Coordinator"] }],
   // Presentation switch, mirrored at build time (the dashboard bakes it into the bundle) so an
   // unauthenticated visitor gets the public landing page instead of the sign-in screen. Sign-in
   // stays reachable at /signin; it is simply not linked from the public site.
   "vars": { "ENVIRONMENT": "production", "GLITCHROUTE_PUBLIC_MODE": "1" },
+  // Keep vars that were added in the dashboard instead of deleting them on every upload. Without
+  // this, a deploy removes every var that is not listed above.
+  "keep_vars": true,
   "observability": { "enabled": true },
   "triggers": { "crons": ["*/5 * * * *", "17 3 * * *"] }
 }

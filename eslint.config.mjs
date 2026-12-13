@@ -8,11 +8,12 @@ export default tseslint.config(
       "**/node_modules/**",
       ".wrangler/**",
       "apps/dashboard/dist/**",
+      "worker-configuration.d.ts",
     ],
   },
   ...tseslint.configs.recommended,
   {
-    files: ["**/*.ts", "**/*.tsx"],
+    files: ["**/*.ts", "**/*.tsx", "**/*.mts"],
     rules: {
       "@typescript-eslint/no-explicit-any": "off",
       "@typescript-eslint/no-unused-vars": [

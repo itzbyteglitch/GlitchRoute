@@ -11,8 +11,11 @@ worker-configuration.d.ts
 
 .dev.vars
 .env
-.env.local
+.env.*
+!.env.example
 *.local
+
+wrangler.jsonc
 
 *.log
 coverage/

@@ -2,7 +2,7 @@
   "name": "glitchroute",
   "private": true,
   "version": "1.0.0",
-  "description": "GlitchRoute — Cloudflare-native AI gateway and intelligent model router",
+  "description": "GlitchRoute \u2014 Cloudflare-native AI gateway and intelligent model router",
   "type": "module",
   "packageManager": "pnpm@10.34.9",
   "scripts": {
@@ -17,8 +17,12 @@
     "db:migrate:local": "wrangler d1 migrations apply glitchroute --local",
     "db:migrate:remote": "wrangler d1 migrations apply glitchroute --remote",
     "cf:types": "wrangler types",
-    "deploy": "GLITCHROUTE_PUBLIC_MODE=1 pnpm build && wrangler deploy",
-    "probe": "node scripts/security-probe.mjs"
+    "deploy": "GLITCHROUTE_PUBLIC_MODE=1 pnpm --filter @glitchroute/dashboard build && node scripts/cf-preflight.mjs && wrangler deploy && node scripts/cf-verify.mjs",
+    "probe": "node scripts/security-probe.mjs",
+    "cf:config": "node scripts/cf-config.mjs",
+    "cf:preflight": "node scripts/cf-preflight.mjs",
+    "cf:verify": "node scripts/cf-verify.mjs",
+    "preview": "GLITCHROUTE_PUBLIC_MODE=1 pnpm --filter @glitchroute/dashboard build && node scripts/cf-preflight.mjs --check && wrangler deploy --dry-run --outdir=dist-worker"
   },
   "devDependencies": {
     "@cloudflare/workers-types": "^4.20250109.0",

@@ -9,6 +9,7 @@ import {
   ReactFlow,
   ReactFlowProvider,
   addEdge,
+  useNodesInitialized,
   useReactFlow,
   type Connection,
   type Edge,
@@ -16,7 +17,6 @@ import {
   type NodeChangeset,
 } from "@xyflow/react";
 import "@xyflow/react/dist/style.css";
-import dagre from "@dagrejs/dagre";
 import {
   ChevronDown,
   Copy,
@@ -46,6 +46,7 @@ import {
   type WorkflowGraph,
 } from "@glitchroute/core";
 import { ApiError, api, timeAgo } from "../api";
+import { findFreeSlot, layoutGraph, layoutIsClean, NODE_WIDTH, type LayoutNodeInput } from "../lib/graph-layout";
 import { Popover } from "../overlay";
 import { Badge, Button, Field, Modal, Spinner, useToast } from "../ui";
 import { RouteNodeCard, nodeSummary, type RouteFlowNode } from "./routing-node";
@@ -141,7 +142,8 @@ const toFlowEdges = (graph: WorkflowGraph): Edge[] =>
     label: edge.label ?? (edge.sourceHandle === "true" ? "Yes" : edge.sourceHandle === "false" ? "No" : undefined),
   }));
 
-const toGraph = (nodes: RouteFlowNode[], edges: Edge[]): WorkflowGraph => ({
+const toGraph = (nodes: RouteFlowNode[], edges: Edge[], layout: "auto" | "manual"): WorkflowGraph => ({
+  layout,
   nodes: nodes.map((node) => ({
     id: node.id,
     type: "routeNode" as const,
@@ -157,6 +159,44 @@ const toGraph = (nodes: RouteFlowNode[], edges: Edge[]): WorkflowGraph => ({
     ...(typeof edge.label === "string" ? { label: edge.label } : {}),
   })),
 });
+
+/** What the layout engine needs to know about a card, measured when React Flow has it. */
+const layoutInput = (node: RouteFlowNode): LayoutNodeInput => ({
+  id: node.id,
+  width: node.measured?.width ?? NODE_WIDTH,
+  height: node.measured?.height ?? null,
+  summary: nodeSummary(node.data),
+  note: node.data.note ?? null,
+});
+
+const layoutEdges = (edges: Edge[]) =>
+  edges.map((edge) => ({
+    source: edge.source,
+    target: edge.target,
+    sourceHandle: edge.sourceHandle ?? null,
+    label: typeof edge.label === "string" ? edge.label : null,
+  }));
+
+/** Rewrites positions only; ids, data and edges are untouched, so this is safe to run on load. */
+const withLayout = (nodes: RouteFlowNode[], edges: Edge[]): RouteFlowNode[] => {
+  const { positions } = layoutGraph(nodes.map(layoutInput), layoutEdges(edges), { margin: 32 });
+  return nodes.map((node) => {
+    const position = positions.get(node.id);
+    return position ? { ...node, position } : node;
+  });
+};
+
+/** Breathing room around the graph, in canvas pixels, when it is fitted to the viewport. */
+const FIT_PADDING = 28;
+const FIT_MIN_ZOOM = 0.42;
+const FIT_MAX_ZOOM = 1;
+
+/** Orthogonal routing: right angles with softened corners read better than a field of S-curves. */
+const routeEdge = (edge: Edge): Edge => ({
+  ...edge,
+  type: "smoothstep",
+  pathOptions: { borderRadius: 10, offset: 18 },
+} as Edge);
 
 const newId = (prefix: string) => `${prefix}-${Math.random().toString(36).slice(2, 8)}`;
 
@@ -203,7 +243,7 @@ export default function Routing() {
 
 function WorkflowStudio() {
   const toast = useToast();
-  const { fitView, zoomIn, zoomOut, setCenter } = useReactFlow();
+  const { zoomIn, zoomOut, setCenter, setViewport } = useReactFlow();
   const [workflows, setWorkflows] = useState<WorkflowView[]>([]);
   const [templates, setTemplates] = useState<TemplateSummary[]>([]);
   const [aliasOwners, setAliasOwners] = useState<Record<string, string>>({});
@@ -214,7 +254,8 @@ function WorkflowStudio() {
   const [dirty, setDirty] = useState(false);
   const [saving, setSaving] = useState(false);
   const [selectedNodeId, setSelectedNodeId] = useState<string | null>(null);
-  const [showConfig, setShowConfig] = useState(true);
+  // The graph gets the full width until a card is selected; the inspector opens on demand.
+  const [showConfig, setShowConfig] = useState(false);
   const [libraryOpen, setLibraryOpen] = useState(false);
   const [query, setQuery] = useState("");
   const [issues, setIssues] = useState<ValidationIssue[]>([]);
@@ -238,8 +279,13 @@ function WorkflowStudio() {
   const fileInput = useRef<HTMLInputElement | null>(null);
   const moreButton = useRef<HTMLButtonElement | null>(null);
   const [moreOpen, setMoreOpen] = useState(false);
+  /** Set on open: re-run the layout with real card sizes once React Flow has measured them. */
+  const pendingFit = useRef(false);
+  const [layoutMode, setLayoutMode] = useState<"auto" | "manual">("auto");
+  const nodesInitialized = useNodesInitialized();
 
   const selected = workflows.find((entry) => entry.id === selectedId) ?? null;
+  const renderedEdges = useMemo(() => edges.map(routeEdge), [edges]);
   const activeNode = nodes.find((node) => node.id === selectedNodeId) ?? null;
 
   const load = useCallback(async () => {
@@ -270,10 +316,68 @@ function WorkflowStudio() {
     void load();
   }, [load]);
 
+  const nodesRef = useRef(nodes);
+  nodesRef.current = nodes;
+  const canvasRef = useRef<HTMLDivElement | null>(null);
+
+  /**
+   * Fit and centre by hand rather than with fitView: the canvas box changes when the inspector
+   * opens, and fitView centres against whatever size it last measured. Working from the node boxes
+   * makes the padding, the centring and the zoom floor exact and repeatable.
+   */
+  const refit = useCallback(
+    (duration = 240) => {
+      const list = nodesRef.current;
+      const canvas = canvasRef.current;
+      if (list.length === 0 || !canvas) return;
+      const canvasWidth = canvas.clientWidth;
+      const canvasHeight = canvas.clientHeight;
+      if (canvasWidth <= 0 || canvasHeight <= 0) return;
+      let minX = Infinity;
+      let minY = Infinity;
+      let maxX = -Infinity;
+      let maxY = -Infinity;
+      for (const node of list) {
+        const width = node.measured?.width ?? NODE_WIDTH;
+        const height = node.measured?.height ?? 96;
+        minX = Math.min(minX, node.position.x);
+        minY = Math.min(minY, node.position.y);
+        maxX = Math.max(maxX, node.position.x + width);
+        maxY = Math.max(maxY, node.position.y + height);
+      }
+      const spanX = Math.max(1, maxX - minX);
+      const spanY = Math.max(1, maxY - minY);
+      const raw = Math.min(
+        (canvasWidth - FIT_PADDING * 2) / spanX,
+        (canvasHeight - FIT_PADDING * 2) / spanY,
+      );
+      const zoom = Math.max(FIT_MIN_ZOOM, Math.min(FIT_MAX_ZOOM, raw));
+      void setViewport(
+        {
+          x: (canvasWidth - spanX * zoom) / 2 - minX * zoom,
+          y: (canvasHeight - spanY * zoom) / 2 - minY * zoom,
+          zoom,
+        },
+        { duration },
+      );
+    },
+    [setViewport],
+  );
+
   const open = useCallback(
     (workflow: WorkflowView) => {
-      setNodes(toFlowNodes(workflow.graph));
-      setEdges(toFlowEdges(workflow.graph));
+      const flowEdges = toFlowEdges(workflow.graph);
+      const stored = toFlowNodes(workflow.graph);
+      // "manual" means somebody dragged these cards on purpose, so their coordinates win. Anything
+      // else (templates, older graphs, imported JSON) is laid out here, before the first paint, so
+      // the canvas never opens on a pile of overlapping boxes.
+      const keepStored =
+        workflow.graph.layout === "manual" &&
+        layoutIsClean(stored.map((node) => ({ ...layoutInput(node), position: node.position })));
+      const flowNodes = keepStored ? stored : withLayout(stored, flowEdges);
+      setLayoutMode(workflow.graph.layout === "manual" ? "manual" : "auto");
+      setNodes(flowNodes);
+      setEdges(flowEdges);
       setVersion(workflow.version);
       setDirty(false);
       setResult(null);
@@ -281,13 +385,33 @@ function WorkflowStudio() {
       history.current = [];
       future.current = [];
       setHistoryVersion((value) => value + 1);
-      window.setTimeout(() => fitView({ padding: 0.25, duration: 300 }), 60);
+      pendingFit.current = true;
+      window.requestAnimationFrame(() => refit());
+      window.setTimeout(() => refit(), 220);
     },
-    [fitView],
+    [refit],
   );
 
   const openRef = useRef(open);
   openRef.current = open;
+  const edgesRef = useRef(edges);
+  edgesRef.current = edges;
+
+  // First paint uses estimated card heights; once React Flow has measured every card, lay it out
+  // again with the real boxes so a two-line summary cannot push its neighbour out of line.
+  useEffect(() => {
+    if (!pendingFit.current || !nodesInitialized) return;
+    pendingFit.current = false;
+    setNodes((current) => {
+      const next = withLayout(current, edgesRef.current);
+      const moved = next.some(
+        (node, index) => node.position.x !== current[index]!.position.x || node.position.y !== current[index]!.position.y,
+      );
+      return moved ? next : current;
+    });
+    window.requestAnimationFrame(() => refit());
+    window.setTimeout(() => refit(), 200);
+  }, [refit, nodesInitialized]);
   useEffect(() => {
     const workflow = workflows.find((entry) => entry.id === selectedId);
     // Re-open only when the selected id changes, not when its metadata updates.
@@ -323,10 +447,18 @@ function WorkflowStudio() {
   const addNode = useCallback(
     (kind: NodeKind, position?: { x: number; y: number }) => {
       snapshot();
+      const desired = position ?? { x: 240 + Math.random() * 120, y: 120 + Math.random() * 160 };
       const node: RouteFlowNode = {
         id: newId(kind),
         type: "routeNode",
-        position: position ?? { x: 240 + Math.random() * 120, y: 120 + Math.random() * 160 },
+        position: findFreeSlot(
+          nodes.map((entry) => ({
+            position: entry.position,
+            width: entry.measured?.width,
+            height: entry.measured?.height,
+          })),
+          desired,
+        ),
         data: { kind, config: JSON.parse(JSON.stringify(DEFAULT_CONFIG[kind])) as Record<string, unknown> },
       };
       setNodes((current) => [...current, node]);
@@ -335,7 +467,7 @@ function WorkflowStudio() {
       setDirty(true);
       setLibraryOpen(false);
     },
-    [snapshot],
+    [nodes, snapshot],
   );
 
   const onNodesChange = useCallback(
@@ -388,7 +520,7 @@ function WorkflowStudio() {
     setDirty(true);
   }, []);
 
-  const graph = useMemo(() => toGraph(nodes, edges), [nodes, edges]);
+  const graph = useMemo(() => toGraph(nodes, edges, layoutMode), [nodes, edges, layoutMode]);
 
   // Local validation gives immediate feedback; the backend re-validates before anything is stored.
   useEffect(() => {
@@ -489,22 +621,12 @@ function WorkflowStudio() {
 
   const autoLayout = useCallback(() => {
     snapshot();
-    const layout = new dagre.graphlib.Graph();
-    layout.setDefaultEdgeLabel(() => ({}));
-    layout.setGraph({ rankdir: "LR", nodesep: 46, ranksep: 90, marginx: 40, marginy: 40 });
-    for (const node of nodes) layout.setNode(node.id, { width: 232, height: 104 });
-    for (const edge of edges) layout.setEdge(edge.source, edge.target);
-    dagre.layout(layout);
-    setNodes((current) =>
-      current.map((node) => {
-        const point = layout.node(node.id) as { x: number; y: number } | undefined;
-        if (!point) return node;
-        return { ...node, position: { x: Math.round(point.x - 116), y: Math.round(point.y - 52) } };
-      }),
-    );
+    setNodes((current) => withLayout(current, edges));
+    setLayoutMode("auto");
     setDirty(true);
-    window.setTimeout(() => fitView({ padding: 0.2, duration: 300 }), 60);
-  }, [edges, fitView, nodes, snapshot]);
+    window.requestAnimationFrame(() => refit());
+    window.setTimeout(() => refit(), 220);
+  }, [edges, refit, snapshot]);
 
   const focusNode = useCallback(
     (nodeId?: string) => {
@@ -851,6 +973,7 @@ function WorkflowStudio() {
         </aside>
 
         <div
+          ref={canvasRef}
           className="routing-canvas"
           onDragOver={(event) => event.preventDefault()}
           onDrop={(event) => {
@@ -863,7 +986,7 @@ function WorkflowStudio() {
         >
           <ReactFlow
             nodes={nodes}
-            edges={edges}
+            edges={renderedEdges}
             nodeTypes={nodeTypes}
             onNodesChange={onNodesChange}
             onEdgesChange={onEdgesChange}
@@ -873,11 +996,21 @@ function WorkflowStudio() {
               setShowConfig(true);
             }}
             onPaneClick={() => setSelectedNodeId(null)}
-            onNodeDragStop={() => setDirty(true)}
+            onNodeDragStop={() => {
+              setLayoutMode("manual");
+              setDirty(true);
+            }}
             deleteKeyCode={null}
-            defaultEdgeOptions={{ markerEnd: { type: MarkerType.ArrowClosed }, style: { strokeWidth: 1.5 } }}
+            defaultEdgeOptions={{
+              markerEnd: { type: MarkerType.ArrowClosed },
+              style: { strokeWidth: 1.5 },
+              labelBgPadding: [5, 2],
+              labelBgBorderRadius: 4,
+              labelBgStyle: { fill: "var(--surface, #fff)", fillOpacity: 0.95 },
+              labelStyle: { fontSize: 10, fontWeight: 600, fill: "var(--muted, #6b7280)" },
+            }}
             fitView
-            minZoom={0.25}
+            minZoom={0.2}
             maxZoom={1.8}
             proOptions={{ hideAttribution: true }}
           >
@@ -902,7 +1035,7 @@ function WorkflowStudio() {
               <span className="dock-sep" />
               <Button size="sm" variant="ghost" onClick={() => zoomOut()} aria-label="Zoom out"><Minus size={13} /></Button>
               <Button size="sm" variant="ghost" onClick={() => zoomIn()} aria-label="Zoom in"><Plus size={13} /></Button>
-              <Button size="sm" variant="ghost" onClick={() => fitView({ padding: 0.2, duration: 250 })} aria-label="Fit to screen">
+              <Button size="sm" variant="ghost" onClick={() => refit(250)} aria-label="Fit to screen">
                 <Maximize2 size={13} />
               </Button>
               <span className="dock-sep" />

@@ -149,8 +149,6 @@ export const RouteNodeCard = memo(function RouteNodeCard({ data, selected }: Nod
         <>
           <Handle id="true" type="source" position={Position.Right} className="rf-handle rf-handle-yes" style={{ top: "38%" }} />
           <Handle id="false" type="source" position={Position.Right} className="rf-handle rf-handle-no" style={{ top: "74%" }} />
-          <span className="rf-branch-label rf-branch-yes">Yes</span>
-          <span className="rf-branch-label rf-branch-no">No</span>
         </>
       ) : definition?.terminal ? null : (
         <Handle type="source" position={Position.Right} className="rf-handle" />

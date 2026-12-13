@@ -33,62 +33,62 @@ export interface WorkflowTemplate {
 
 const freeRouter: WorkflowGraph = {
   nodes: [
-    node({ id: "start", kind: "start", at: [0, 160] }),
-    node({ id: "context", kind: "context", config: { requireStreaming: false }, at: [220, 160] }),
-    node({ id: "free", kind: "free-eligibility", config: { categories: ["verified", "provider", "manual"] }, at: [440, 160] }),
-    node({ id: "select", kind: "select-model", config: { mode: "free" }, at: [660, 80] }),
-    node({ id: "health", kind: "account-health", config: { requireHealthy: true }, at: [880, 80] }),
-    node({ id: "strategy", kind: "strategy", config: { strategy: "auto" }, at: [1100, 80] }),
-    node({ id: "send", kind: "send", at: [1320, 80] }),
-    node({ id: "error", kind: "error", config: { message: "No model has confirmed free eligibility. Add a free-tier account or classify a model by hand." }, at: [660, 260] }),
-    node({ id: "no-account", kind: "error", config: { message: "A free model exists, but every account that can serve it is disabled, cooling down or unhealthy." }, at: [880, 300] }),
+    node({ id: "start", kind: "start", at: [0, 120] }),
+    node({ id: "context", kind: "context", config: { requireStreaming: false }, at: [280, 120] }),
+    node({ id: "free", kind: "free-eligibility", config: { categories: ["verified", "provider", "manual"] }, at: [560, 120] }),
+    node({ id: "select", kind: "select-model", config: { mode: "free" }, at: [840, 120] }),
+    node({ id: "health", kind: "account-health", config: { requireHealthy: true }, at: [1120, 120] }),
+    node({ id: "strategy", kind: "strategy", config: { strategy: "auto" }, at: [1400, 120] }),
+    node({ id: "send", kind: "send", at: [1680, 120] }),
+    node({ id: "error", kind: "error", config: { message: "No model has confirmed free eligibility. Add a free-tier account or classify a model by hand." }, at: [840, 380] }),
+    node({ id: "no-account", kind: "error", config: { message: "A free model exists, but every account that can serve it is disabled, cooling down or unhealthy." }, at: [1120, 380] }),
   ],
   edges: [edge("start", "context"), edge("context", "free"), edge("free", "select", "true", "Yes"), edge("free", "error", "false", "No"), edge("select", "health"), edge("health", "strategy", "true", "Yes"), edge("health", "no-account", "false", "No"), edge("strategy", "send")],
 };
 
 const codingRouter: WorkflowGraph = {
   nodes: [
-    node({ id: "start", kind: "start", at: [0, 160] }),
-    node({ id: "caps", kind: "capability-match", config: { capabilities: ["tools", "structuredOutput"] }, at: [220, 160] }),
-    node({ id: "health", kind: "account-health", config: { requireHealthy: true }, at: [440, 80] }),
-    node({ id: "strategy", kind: "strategy", config: { strategy: "auto" }, at: [660, 80] }),
-    node({ id: "send", kind: "send", at: [880, 80] }),
-    node({ id: "error", kind: "error", config: { message: "No connected model advertises tool use and structured output." }, at: [440, 260] }),
-    node({ id: "no-account", kind: "error", config: { message: "A coding model exists, but no healthy account can serve it right now." }, at: [660, 260] }),
+    node({ id: "start", kind: "start", at: [0, 120] }),
+    node({ id: "caps", kind: "capability-match", config: { capabilities: ["tools", "structuredOutput"] }, at: [280, 120] }),
+    node({ id: "health", kind: "account-health", config: { requireHealthy: true }, at: [560, 120] }),
+    node({ id: "strategy", kind: "strategy", config: { strategy: "auto" }, at: [840, 120] }),
+    node({ id: "send", kind: "send", at: [1120, 120] }),
+    node({ id: "error", kind: "error", config: { message: "No connected model advertises tool use and structured output." }, at: [560, 380] }),
+    node({ id: "no-account", kind: "error", config: { message: "A coding model exists, but no healthy account can serve it right now." }, at: [840, 380] }),
   ],
   edges: [edge("start", "caps"), edge("caps", "health", "true", "Yes"), edge("caps", "error", "false", "No"), edge("health", "strategy", "true", "Yes"), edge("health", "no-account", "false", "No"), edge("strategy", "send")],
 };
 
 const fastest: WorkflowGraph = {
   nodes: [
-    node({ id: "start", kind: "start", at: [0, 140] }),
-    node({ id: "health", kind: "account-health", config: { requireHealthy: true }, at: [220, 140] }),
-    node({ id: "strategy", kind: "strategy", config: { strategy: "p2c" }, at: [440, 140] }),
-    node({ id: "send", kind: "send", at: [660, 140] }),
-    node({ id: "no-account", kind: "error", config: { message: "No healthy account is available. Check provider credentials and cooldowns." }, at: [440, 300] }),
+    node({ id: "start", kind: "start", at: [0, 120] }),
+    node({ id: "health", kind: "account-health", config: { requireHealthy: true }, at: [280, 120] }),
+    node({ id: "strategy", kind: "strategy", config: { strategy: "p2c" }, at: [560, 120] }),
+    node({ id: "send", kind: "send", at: [840, 120] }),
+    node({ id: "no-account", kind: "error", config: { message: "No healthy account is available. Check provider credentials and cooldowns." }, at: [560, 380] }),
   ],
   edges: [edge("start", "health"), edge("health", "strategy", "true", "Yes"), edge("health", "no-account", "false", "No"), edge("strategy", "send")],
 };
 
 const costOptimized: WorkflowGraph = {
   nodes: [
-    node({ id: "start", kind: "start", at: [0, 140] }),
-    node({ id: "quota", kind: "quota", config: { minRemainingFraction: 0.05 }, at: [220, 140] }),
-    node({ id: "strategy", kind: "strategy", config: { strategy: "cost-optimized" }, at: [440, 140] }),
-    node({ id: "send", kind: "send", at: [660, 140] }),
-    node({ id: "low-quota", kind: "error", config: { message: "Every account is below the configured quota floor." }, at: [440, 300] }),
+    node({ id: "start", kind: "start", at: [0, 120] }),
+    node({ id: "quota", kind: "quota", config: { minRemainingFraction: 0.05 }, at: [280, 120] }),
+    node({ id: "strategy", kind: "strategy", config: { strategy: "cost-optimized" }, at: [560, 120] }),
+    node({ id: "send", kind: "send", at: [840, 120] }),
+    node({ id: "low-quota", kind: "error", config: { message: "Every account is below the configured quota floor." }, at: [560, 380] }),
   ],
   edges: [edge("start", "quota"), edge("quota", "strategy", "true", "Yes"), edge("quota", "low-quota", "false", "No"), edge("strategy", "send")],
 };
 
 const highAvailability: WorkflowGraph = {
   nodes: [
-    node({ id: "start", kind: "start", at: [0, 140] }),
-    node({ id: "health", kind: "account-health", config: { requireHealthy: true }, at: [220, 140] }),
-    node({ id: "fallback", kind: "fallback", config: { maxAttempts: 3 }, at: [440, 140] }),
-    node({ id: "cooldown", kind: "cooldown", config: { seconds: 30 }, at: [660, 140] }),
-    node({ id: "send", kind: "send", at: [880, 140] }),
-    node({ id: "no-account", kind: "error", config: { message: "No healthy account is available for this request." }, at: [660, 300] }),
+    node({ id: "start", kind: "start", at: [0, 120] }),
+    node({ id: "health", kind: "account-health", config: { requireHealthy: true }, at: [280, 120] }),
+    node({ id: "fallback", kind: "fallback", config: { maxAttempts: 3 }, at: [560, 120] }),
+    node({ id: "cooldown", kind: "cooldown", config: { seconds: 30 }, at: [840, 120] }),
+    node({ id: "send", kind: "send", at: [1120, 120] }),
+    node({ id: "no-account", kind: "error", config: { message: "No healthy account is available for this request." }, at: [840, 380] }),
   ],
   edges: [edge("start", "health"), edge("health", "fallback", "true", "Yes"), edge("health", "no-account", "false", "No"), edge("fallback", "cooldown"), edge("cooldown", "send")],
 };

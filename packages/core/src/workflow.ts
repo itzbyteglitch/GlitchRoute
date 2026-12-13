@@ -99,6 +99,11 @@ export interface WorkflowEdge {
 export interface WorkflowGraph {
   nodes: WorkflowNode[];
   edges: WorkflowEdge[];
+  /**
+   * How the canvas positions were produced. "auto" means the editor may re-run its layout on open;
+   * "manual" means a person placed the cards and those coordinates must survive a reload.
+   */
+  layout?: "auto" | "manual";
 }
 
 export const workflowNodeSchema = z.object({
@@ -125,6 +130,7 @@ export const workflowGraphSchema = z
   .object({
     nodes: z.array(workflowNodeSchema).min(1).max(MAX_WORKFLOW_NODES),
     edges: z.array(workflowEdgeSchema).max(MAX_WORKFLOW_EDGES),
+    layout: z.enum(["auto", "manual"]).optional(),
   })
   .strict();
 

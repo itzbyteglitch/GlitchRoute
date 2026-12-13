@@ -1432,15 +1432,6 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--ink); }
 .rf-handle { width: 9px !important; height: 9px !important; background: var(--surface, #fff) !important; border: 2px solid var(--border-strong) !important; }
 .rf-handle-yes { border-color: var(--good) !important; }
 .rf-handle-no { border-color: var(--warn) !important; }
-.rf-branch-label {
-  position: absolute;
-  right: -30px;
-  font-size: 9px;
-  color: var(--faint);
-  pointer-events: none;
-}
-.rf-branch-yes { top: calc(38% - 6px); }
-.rf-branch-no { top: calc(74% - 6px); }
 
 .routing-config { display: flex; flex-direction: column; }
 .routing-config-block {

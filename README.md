@@ -1,4 +1,28 @@
-# GlitchRoute
+<h1 align="center">GlitchRoute</h1>
+
+<p align="center">
+  <a href="https://glitchroute.itzbyteglitch.workers.dev"><img alt="Live on Cloudflare Workers" src="https://img.shields.io/badge/Live-glitchroute.itzbyteglitch.workers.dev-F38020?style=for-the-badge&logo=cloudflare&logoColor=white"></a>
+  <img alt="Cloudflare Workers" src="https://img.shields.io/badge/Cloudflare_Workers-F38020?style=for-the-badge&logo=cloudflareworkers&logoColor=white">
+  <img alt="Cloudflare D1" src="https://img.shields.io/badge/Cloudflare_D1-F38020?style=for-the-badge&logo=cloudflare&logoColor=white">
+  <img alt="Cloudflare KV" src="https://img.shields.io/badge/Cloudflare_KV-F38020?style=for-the-badge&logo=cloudflare&logoColor=white">
+  <img alt="Durable Objects" src="https://img.shields.io/badge/Durable_Objects-F38020?style=for-the-badge&logo=cloudflare&logoColor=white">
+  <img alt="Workers AI" src="https://img.shields.io/badge/Workers_AI-F38020?style=for-the-badge&logo=cloudflare&logoColor=white">
+</p>
+
+<p align="center">
+  <img alt="TypeScript" src="https://img.shields.io/badge/TypeScript-3178C6?style=for-the-badge&logo=typescript&logoColor=white">
+  <img alt="React" src="https://img.shields.io/badge/React-20232A?style=for-the-badge&logo=react&logoColor=61DAFB">
+  <img alt="Vite" src="https://img.shields.io/badge/Vite-646CFF?style=for-the-badge&logo=vite&logoColor=white">
+  <img alt="React Flow" src="https://img.shields.io/badge/React_Flow-FF0072?style=for-the-badge&logo=reactflow&logoColor=white">
+  <img alt="Zod" src="https://img.shields.io/badge/Zod-3E67B1?style=for-the-badge&logo=zod&logoColor=white">
+</p>
+
+<p align="center">
+  <img alt="OpenAI compatible" src="https://img.shields.io/badge/OpenAI-compatible-412991?style=for-the-badge&logo=openai&logoColor=white">
+  <img alt="Vitest" src="https://img.shields.io/badge/Vitest-6E9F18?style=for-the-badge&logo=vitest&logoColor=white">
+  <img alt="pnpm" src="https://img.shields.io/badge/pnpm-F69220?style=for-the-badge&logo=pnpm&logoColor=white">
+</p>
+
 
 GlitchRoute is an OpenAI-compatible gateway that sits in front of the model providers you already
 pay for. A client changes two things — the base URL and the key — and everything else stays the

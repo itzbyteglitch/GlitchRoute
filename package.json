@@ -17,7 +17,7 @@
     "db:migrate:local": "wrangler d1 migrations apply glitchroute --local",
     "db:migrate:remote": "wrangler d1 migrations apply glitchroute --remote",
     "cf:types": "wrangler types",
-    "deploy": "pnpm build && wrangler deploy",
+    "deploy": "GLITCHROUTE_PUBLIC_MODE=1 pnpm build && wrangler deploy",
     "probe": "node scripts/security-probe.mjs"
   },
   "devDependencies": {

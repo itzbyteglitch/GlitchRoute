@@ -48,7 +48,7 @@ export { Modal };
 
 const ICONS: Record<string, string> = {
   overview: "M3 3h7v7H3zM14 3h7v4h-7zM14 11h7v10h-7zM3 14h7v7H3z",
-  keys: "M14 7a4 4 0 1 0-3.2 3.9L9 12.7V15H6.7v2.3H4.4V20H3v-3.6l7-7A4 4 0 0 0 14 7Zm1.5-1.5v.01",
+  keys: "M21 2l-2 2M15.5 7.5l3 3L22 7l-3-3M15.5 7.5L19 4M11.39 11.61A5.5 5.5 0 1 1 3.61 19.39a5.5 5.5 0 0 1 7.78-7.78Z",
   logs: "M4 5h16M4 10h10M4 15h16M4 20h8",
   analytics: "M4 20V9M10 20V4M16 20v-7M22 20H2",
   providers: "M9 3v6M15 3v6M6 9h12v4a6 6 0 0 1-12 0zM12 19v2",

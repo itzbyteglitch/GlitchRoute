@@ -7,6 +7,7 @@ interface SettingsData {
     defaultStrategy: string;
     usageRetentionDays: number;
     logRetentionDays: number;
+    auditRetentionDays: number;
     publicBaseUrl: string | null;
     cacheEnabled: boolean;
     cacheTtlSeconds: number;
@@ -28,6 +29,7 @@ export default function Settings({ onStatusChange }: { onStatusChange: () => Pro
   const [data, setData] = useState<SettingsData | null>(null);
   const [usageDays, setUsageDays] = useState("30");
   const [logDays, setLogDays] = useState("14");
+  const [auditDays, setAuditDays] = useState("10");
   const [baseUrl, setBaseUrl] = useState("");
   const [cacheEnabled, setCacheEnabled] = useState(true);
   const [cacheTtl, setCacheTtl] = useState("900");
@@ -55,6 +57,7 @@ export default function Settings({ onStatusChange }: { onStatusChange: () => Pro
       setData(result);
       setUsageDays(String(result.settings.usageRetentionDays));
       setLogDays(String(result.settings.logRetentionDays));
+      setAuditDays(String(result.settings.auditRetentionDays));
       setBaseUrl(result.settings.publicBaseUrl ?? "");
       setCacheEnabled(result.settings.cacheEnabled);
       setCacheTtl(String(result.settings.cacheTtlSeconds));
@@ -84,6 +87,7 @@ export default function Settings({ onStatusChange }: { onStatusChange: () => Pro
   const dirty =
     usageDays !== String(data?.settings.usageRetentionDays ?? "") ||
     logDays !== String(data?.settings.logRetentionDays ?? "") ||
+    auditDays !== String(data?.settings.auditRetentionDays ?? "") ||
     baseUrl !== (data?.settings.publicBaseUrl ?? "") ||
     cacheEnabled !== data?.settings.cacheEnabled ||
     cacheTtl !== String(data?.settings.cacheTtlSeconds ?? "") ||
@@ -104,6 +108,7 @@ export default function Settings({ onStatusChange }: { onStatusChange: () => Pro
       await api.patch("/admin/api/settings", {
         usageRetentionDays: Number(usageDays),
         logRetentionDays: Number(logDays),
+        auditRetentionDays: Number(auditDays),
         cacheEnabled,
         cacheTtlSeconds: Number(cacheTtl),
         guardrailMode,
@@ -155,6 +160,16 @@ export default function Settings({ onStatusChange }: { onStatusChange: () => Pro
               </Field>
               <Field label="Log retention (days)">
                 <input className="input" type="number" min={1} value={logDays} onChange={(e) => setLogDays(e.target.value)} />
+              </Field>
+              <Field label="Audit retention (days)" hint="Sign-in and admin events. 1–30, default 10.">
+                <input
+                  className="input"
+                  type="number"
+                  min={1}
+                  max={30}
+                  value={auditDays}
+                  onChange={(e) => setAuditDays(e.target.value)}
+                />
               </Field>
             </div>
             <div className="divider" />
@@ -397,7 +412,8 @@ export default function Settings({ onStatusChange }: { onStatusChange: () => Pro
             </p>
             <p className="inline-note">
               Pruning deletes usage summaries and request logs older than the <strong>saved</strong> retention windows
-              ({data.settings.usageRetentionDays} / {data.settings.logRetentionDays} days). Save changes first to use new values.
+              ({data.settings.usageRetentionDays} / {data.settings.logRetentionDays} days) and audit events older than{" "}
+              {data.settings.auditRetentionDays} days. Save changes first to use new values.
             </p>
           </div>
         </Card>
@@ -409,7 +425,8 @@ export default function Settings({ onStatusChange }: { onStatusChange: () => Pro
             <p className="muted" style={{ fontSize: 13 }}>
               This permanently deletes usage summaries older than{" "}
               <strong>{data.settings.usageRetentionDays} days</strong> and request logs older than{" "}
-              <strong>{data.settings.logRetentionDays} days</strong>. It cannot be undone.
+              <strong>{data.settings.logRetentionDays} days</strong>, plus audit events older than{" "}
+              <strong>{data.settings.auditRetentionDays} days</strong>. It cannot be undone.
             </p>
             <div className="row right">
               <Button onClick={() => setConfirmPrune(false)}>Cancel</Button>
@@ -418,11 +435,18 @@ export default function Settings({ onStatusChange }: { onStatusChange: () => Pro
                 onClick={async () => {
                   setConfirmPrune(false);
                   try {
-                    const result = await api.post<{ usageDays: number; logDays: number }>("/admin/api/maintenance/prune", {
-                      usageRetentionDays: data.settings.usageRetentionDays,
-                      logRetentionDays: data.settings.logRetentionDays,
-                    });
-                    toast.push(`Pruned data older than ${result.usageDays}/${result.logDays} days`, "good");
+                    const result = await api.post<{ usageDays: number; logDays: number; auditDays: number }>(
+                      "/admin/api/maintenance/prune",
+                      {
+                        usageRetentionDays: data.settings.usageRetentionDays,
+                        logRetentionDays: data.settings.logRetentionDays,
+                        auditRetentionDays: data.settings.auditRetentionDays,
+                      },
+                    );
+                    toast.push(
+                      `Pruned data older than ${result.usageDays}/${result.logDays}/${result.auditDays} days`,
+                      "good",
+                    );
                   } catch (error) {
                     toast.push(error instanceof Error ? error.message : "Prune failed", "bad");
                   }

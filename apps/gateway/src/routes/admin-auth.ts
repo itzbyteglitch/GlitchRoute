@@ -52,25 +52,30 @@ export async function handleAuthRoutes(
 
   if (path === "/admin/api/auth/logout" && ctx.request.method === "POST") {
     const admin = await requireAdmin(env, ctx.request);
-    const cookies = await logoutAdmin(env, admin);
+    const cookies = await logoutAdmin(env, admin, ctx.ip);
     return json({ ok: true }, 200, {}, cookies);
   }
 
   if (path === "/admin/api/auth/password" && ctx.request.method === "POST") {
     const admin = await requireAdmin(env, ctx.request);
     const body = asObject(await readJson(ctx.request));
-    await changePassword(env, admin, {
-      currentPassword: requireString(body.currentPassword, "currentPassword", { max: 200 }),
-      newPassword: requireString(body.newPassword, "newPassword", { min: 12, max: 200 }),
-    });
+    await changePassword(
+      env,
+      admin,
+      {
+        currentPassword: requireString(body.currentPassword, "currentPassword", { max: 200 }),
+        newPassword: requireString(body.newPassword, "newPassword", { min: 12, max: 200 }),
+      },
+      ctx.ip,
+    );
     return json({ ok: true, message: "Password changed. All sessions were revoked; sign in again." });
   }
 
   if (path === "/admin/api/auth/sessions/revoke-all" && ctx.request.method === "POST") {
     const admin = await requireAdmin(env, ctx.request);
-    await revokeEverySession(env, admin);
+    await revokeEverySession(env, admin, ctx.ip);
     // The caller's own session is included, so the browser is signed out as well.
-    const cookies = await logoutAdmin(env, admin);
+    const cookies = await logoutAdmin(env, admin, ctx.ip);
     return json({ ok: true, message: "Every administrator session was revoked. Sign in again." }, 200, {}, cookies);
   }
 

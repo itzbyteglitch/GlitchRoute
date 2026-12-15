@@ -1,4 +1,5 @@
 import {
+  AUDIT_RETENTION_MAX_DAYS,
   CAPABILITY_LABELS,
   GatewayError,
   ROUTING_PROFILES,
@@ -30,6 +31,7 @@ import {
   upsertModel,
   upsertRoutingPolicy,
   allSettings,
+  auditRetentionDays,
   setSetting,
 } from "@glitchroute/storage";
 import { selectCandidate, validateCombo } from "@glitchroute/core";
@@ -401,6 +403,7 @@ export async function handleCatalogRoutes(
         defaultStrategy: normalizeStrategy(settings["routing.default_strategy"] ?? "auto"),
         usageRetentionDays: Number(settings["retention.usage_days"] ?? 30),
         logRetentionDays: Number(settings["retention.log_days"] ?? 14),
+        auditRetentionDays: auditRetentionDays(settings["retention.audit_days"]),
         publicBaseUrl: settings["gateway.public_base_url"] ?? null,
         cacheEnabled: settings["cache.enabled"] !== "false",
         cacheTtlSeconds: Number(settings["cache.ttl_seconds"] ?? 900),
@@ -438,6 +441,13 @@ export async function handleCatalogRoutes(
     if (usageDays !== undefined) updates["retention.usage_days"] = String(usageDays);
     const logDays = optionalNumber(body.logRetentionDays, "logRetentionDays", 1, 3650);
     if (logDays !== undefined) updates["retention.log_days"] = String(logDays);
+    const auditDays = optionalNumber(
+      body.auditRetentionDays,
+      "auditRetentionDays",
+      1,
+      AUDIT_RETENTION_MAX_DAYS,
+    );
+    if (auditDays !== undefined) updates["retention.audit_days"] = String(auditDays);
     const publicBaseUrl = optionalString(body.publicBaseUrl, "publicBaseUrl");
     if (publicBaseUrl !== undefined) updates["gateway.public_base_url"] = publicBaseUrl;
     if (body.cacheEnabled !== undefined) updates["cache.enabled"] = body.cacheEnabled ? "true" : "false";

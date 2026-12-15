@@ -186,25 +186,78 @@ export default function Providers() {
     return <div className="row"><Spinner /><span className="muted">Loading provider catalogue…</span></div>;
   }
 
+  // Modals live above the two return branches: the detail view returns early, so rendering them
+  // only in the catalogue branch would leave Add account, Set key and Remove dead while open.
+  const modals = (
+    <>
+      {accountFor && (
+        <AddAccountModal
+          providerId={accountFor.id}
+          providerName={accountFor.name}
+          onClose={() => setAccountFor(null)}
+          onCreated={async () => { setAccountFor(null); await load(); }}
+        />
+      )}
+      {credentialFor && (
+        <SetCredentialModal
+          accountId={credentialFor.accountId}
+          title={credentialFor.title}
+          onClose={() => setCredentialFor(null)}
+          onSaved={async () => { setCredentialFor(null); await load(); }}
+        />
+      )}
+      {deleting && (
+        <Confirm
+          danger
+          title={`Remove ${deleting.name}?`}
+          message="This removes the provider, its accounts, models and stored credentials."
+          confirmLabel="Remove provider"
+          onClose={() => setDeleting(null)}
+          onConfirm={async () => {
+            await act("delete-provider", () => api.del(`/admin/api/providers/${deleting.id}`), "Provider removed");
+            setDeleting(null);
+            setSelected(null);
+          }}
+        />
+      )}
+      {deletingAccount && (
+        <Confirm
+          danger
+          title={`Remove ${deletingAccount.label}?`}
+          message="Requests stop routing to this account immediately."
+          confirmLabel="Remove account"
+          onClose={() => setDeletingAccount(null)}
+          onConfirm={async () => {
+            await act("delete-account", () => api.del(`/admin/api/accounts/${deletingAccount.id}`), "Account removed");
+            setDeletingAccount(null);
+          }}
+        />
+      )}
+    </>
+  );
+
   if (selected) {
     return (
-      <ProviderDetail
-        entry={activeEntry}
-        provider={activeProvider}
-        models={models.filter((m) => m.providerId === activeProvider?.id)}
-        busy={busy}
-        onBack={() => setSelected(null)}
-        act={act}
-        onAddAccount={() => activeProvider && setAccountFor(activeProvider)}
-        onSetCredential={(account) =>
-          setCredentialFor({
-            title: `${activeProvider?.name ?? activeEntry?.name ?? "Provider"} / ${account.label}`,
-            accountId: account.id,
-          })
-        }
-        onDeleteProvider={() => activeProvider && setDeleting(activeProvider)}
-        onDeleteAccount={(account) => setDeletingAccount({ label: account.label, id: account.id })}
-      />
+      <>
+        <ProviderDetail
+          entry={activeEntry}
+          provider={activeProvider}
+          models={models.filter((m) => m.providerId === activeProvider?.id)}
+          busy={busy}
+          onBack={() => setSelected(null)}
+          act={act}
+          onAddAccount={() => activeProvider && setAccountFor(activeProvider)}
+          onSetCredential={(account) =>
+            setCredentialFor({
+              title: `${activeProvider?.name ?? activeEntry?.name ?? "Provider"} / ${account.label}`,
+              accountId: account.id,
+            })
+          }
+          onDeleteProvider={() => activeProvider && setDeleting(activeProvider)}
+          onDeleteAccount={(account) => setDeletingAccount({ label: account.label, id: account.id })}
+        />
+        {modals}
+      </>
     );
   }
 
@@ -343,49 +396,7 @@ export default function Providers() {
         </div>
       )}
 
-      {accountFor && (
-        <AddAccountModal
-          providerId={accountFor.id}
-          providerName={accountFor.name}
-          onClose={() => setAccountFor(null)}
-          onCreated={async () => { setAccountFor(null); await load(); }}
-        />
-      )}
-      {credentialFor && (
-        <SetCredentialModal
-          accountId={credentialFor.accountId}
-          title={credentialFor.title}
-          onClose={() => setCredentialFor(null)}
-          onSaved={async () => { setCredentialFor(null); await load(); }}
-        />
-      )}
-      {deleting && (
-        <Confirm
-          danger
-          title={`Remove ${deleting.name}?`}
-          message="This removes the provider, its accounts, models and stored credentials."
-          confirmLabel="Remove provider"
-          onClose={() => setDeleting(null)}
-          onConfirm={async () => {
-            await act("delete-provider", () => api.del(`/admin/api/providers/${deleting.id}`), "Provider removed");
-            setDeleting(null);
-            setSelected(null);
-          }}
-        />
-      )}
-      {deletingAccount && (
-        <Confirm
-          danger
-          title={`Remove ${deletingAccount.label}?`}
-          message="Requests stop routing to this account immediately."
-          confirmLabel="Remove account"
-          onClose={() => setDeletingAccount(null)}
-          onConfirm={async () => {
-            await act("delete-account", () => api.del(`/admin/api/accounts/${deletingAccount.id}`), "Account removed");
-            setDeletingAccount(null);
-          }}
-        />
-      )}
+      {modals}
     </div>
   );
 }

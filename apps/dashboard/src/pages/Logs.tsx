@@ -27,6 +27,7 @@ interface AuditRow {
   actor: string;
   action: string;
   target: string | null;
+  ip: string | null;
 }
 
 interface Named { id: string; name: string }
@@ -243,7 +244,15 @@ export default function Logs() {
         <Card tight>
           <div className="table-wrap">
             <table>
-              <thead><tr><th scope="col">Time</th><th scope="col">Actor</th><th scope="col">Action</th><th scope="col">Target</th></tr></thead>
+              <thead>
+                <tr>
+                  <th scope="col">Time</th>
+                  <th scope="col">Actor</th>
+                  <th scope="col">Action</th>
+                  <th scope="col">Target</th>
+                  <th scope="col">IP</th>
+                </tr>
+              </thead>
               <tbody>
                 {audit.map((row) => (
                   <tr key={row.id}>
@@ -251,6 +260,7 @@ export default function Logs() {
                     <td className="mono" data-label="Actor">{row.actor}</td>
                     <td data-label="Action"><Badge>{row.action}</Badge></td>
                     <td className="muted" data-label="Target">{row.target ?? "—"}</td>
+                    <td className="mono muted" data-label="IP">{row.ip ?? "—"}</td>
                   </tr>
                 ))}
               </tbody>

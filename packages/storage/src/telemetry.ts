@@ -1,3 +1,4 @@
+import { AUDIT_RETENTION_DAYS, AUDIT_RETENTION_MAX_DAYS } from "@glitchroute/shared";
 import { all, first, now, num, uuid } from "./db";
 
 export interface UsageInput {
@@ -349,15 +350,24 @@ export async function listHealth(db: D1Database) {
   );
 }
 
-export async function pruneTelemetry(db: D1Database, usageDays: number, logDays: number) {
+export function auditRetentionDays(value: unknown): number {
+  const days = Math.trunc(Number(value));
+  if (!Number.isFinite(days) || days < 1) return AUDIT_RETENTION_DAYS;
+  return Math.min(days, AUDIT_RETENTION_MAX_DAYS);
+}
+
+export async function pruneTelemetry(
+  db: D1Database,
+  usageDays: number,
+  logDays: number,
+  auditDays: number = AUDIT_RETENTION_DAYS,
+) {
   const usageCutoff = new Date(Date.now() - usageDays * 864e5).toISOString();
   const logCutoff = new Date(Date.now() - logDays * 864e5).toISOString();
+  const auditCutoff = new Date(Date.now() - auditRetentionDays(auditDays) * 864e5).toISOString();
   await db.prepare("DELETE FROM usage_records WHERE created_at < ?").bind(usageCutoff).run();
   await db.prepare("DELETE FROM request_logs WHERE ts < ?").bind(logCutoff).run();
-  await db
-    .prepare("DELETE FROM audit_logs WHERE ts < ?")
-    .bind(new Date(Date.now() - 90 * 864e5).toISOString())
-    .run();
+  await db.prepare("DELETE FROM audit_logs WHERE ts < ?").bind(auditCutoff).run();
 }
 
 export async function exportBundle(db: D1Database) {

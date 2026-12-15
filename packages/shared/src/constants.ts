@@ -168,3 +168,7 @@ export const SESSION_TTL_SECONDS = 60 * 60 * 12;
 
 export const USAGE_RETENTION_DAYS = 30;
 export const LOG_RETENTION_DAYS = 14;
+
+/** Sign-in and administrative audit rows are short-lived: ten days by default, thirty at most. */
+export const AUDIT_RETENTION_DAYS = 10;
+export const AUDIT_RETENTION_MAX_DAYS = 30;

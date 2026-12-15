@@ -315,6 +315,7 @@ pnpm exec wrangler secret list`}
             <tr><td><code>routing.retry_backoff_ms</code></td><td>500</td><td>Pause between attempts, 0-5000</td></tr>
             <tr><td><code>retention.usage_days</code></td><td>30</td><td>Usage row retention</td></tr>
             <tr><td><code>retention.log_days</code></td><td>14</td><td>Request log retention</td></tr>
+            <tr><td><code>retention.audit_days</code></td><td>10</td><td>Sign-in and admin audit retention, 1-30 days</td></tr>
           </tbody>
         </table>
       </>
@@ -347,8 +348,18 @@ pnpm exec wrangler secret list`}
         <h3>Retention</h3>
         <p>
           The <code>17 3 * * *</code> cron prunes logs and usage older than
-          <code> retention.log_days</code> and <code>retention.usage_days</code>. You can run the same
-          job on demand from Settings → Maintenance.
+          <code> retention.log_days</code> and <code>retention.usage_days</code>, plus audit events
+          older than <code>retention.audit_days</code>. Audit retention defaults to 10 days and
+          accepts 1-30. You can run the same job on demand from Settings → Maintenance.
+        </p>
+        <h3>Audit trail</h3>
+        <p>
+          Every administrator sign-in is recorded in <code>audit_logs</code> with the client IP:
+          <code> admin.login</code>, <code>admin.login_failed</code> (with the attempted email),
+          <code> admin.login_throttled</code>, <code>admin.logout</code>,
+          <code> admin.password_changed</code>, <code>admin.sessions_revoked</code>,
+          <code> admin.created</code> and <code>bootstrap.failed</code>. Read it from Logs → Audit
+          trail or <code>GET /admin/api/audit</code>.
         </p>
         <h3>Backups</h3>
         <p>

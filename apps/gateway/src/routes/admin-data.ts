@@ -2,6 +2,7 @@ import { GatewayError, asObject, optionalNumber } from "@glitchroute/shared";
 import {
   allSettings,
   analytics,
+  auditRetentionDays,
   exportBundle,
   listAudit,
   listHealth,
@@ -144,13 +145,17 @@ export async function handleDataRoutes(
     const logDays =
       optionalNumber(body.logRetentionDays, "logRetentionDays", 1, 3650) ??
       Number(settings["retention.log_days"] ?? 14);
-    await pruneTelemetry(env.DB, usageDays, logDays);
+    const auditDays = auditRetentionDays(
+      optionalNumber(body.auditRetentionDays, "auditRetentionDays", 1, 3650) ??
+        settings["retention.audit_days"],
+    );
+    await pruneTelemetry(env.DB, usageDays, logDays, auditDays);
     await recordAudit(env.DB, {
       actor: admin.email,
       action: "maintenance.pruned",
-      detail: { usageDays, logDays },
+      detail: { usageDays, logDays, auditDays },
     });
-    return json({ ok: true, usageDays, logDays });
+    return json({ ok: true, usageDays, logDays, auditDays });
   }
 
   return null;

@@ -86,6 +86,11 @@ export async function loginAdmin(
     perDay: 200,
   });
   if (!throttle.ok) {
+    await recordAudit(env.DB, {
+      actor: input.email.toLowerCase(),
+      action: "admin.login_throttled",
+      ip: input.ip ?? undefined,
+    });
     throw new GatewayError("rate_limit", "Too many login attempts. Try again shortly.");
   }
   const admin = await getAdminByEmail(env.DB, input.email.toLowerCase());
@@ -94,6 +99,7 @@ export async function loginAdmin(
     await recordAudit(env.DB, {
       actor: input.email.toLowerCase(),
       action: "admin.login_failed",
+      detail: { reason: admin ? "bad_password" : "unknown_email" },
       ip: input.ip ?? undefined,
     });
     throw GatewayError.unauthorized("Invalid email or password");
@@ -169,8 +175,9 @@ export async function requireAdmin(env: Env, request: Request): Promise<AdminCon
   return ctx;
 }
 
-export async function logoutAdmin(env: Env, ctx: AdminContext) {
+export async function logoutAdmin(env: Env, ctx: AdminContext, ip: string | null = null) {
   await revokeSession(env.DB, ctx.sessionId);
+  await recordAudit(env.DB, { actor: ctx.email, action: "admin.logout", ip: ip ?? undefined });
   return [
     serializeCookie(SESSION_COOKIE, "", { ...COOKIE_BASE, maxAge: 0 }),
     serializeCookie(CSRF_COOKIE, "", { secure: true, sameSite: "Strict", path: "/", maxAge: 0 }),
@@ -178,15 +185,16 @@ export async function logoutAdmin(env: Env, ctx: AdminContext) {
 }
 
 /** Signs every administrator session out at once, including the caller's. */
-export async function revokeEverySession(env: Env, ctx: AdminContext) {
+export async function revokeEverySession(env: Env, ctx: AdminContext, ip: string | null = null) {
   await revokeAllSessions(env.DB, ctx.adminId);
-  await recordAudit(env.DB, { actor: ctx.email, action: "admin.sessions_revoked" });
+  await recordAudit(env.DB, { actor: ctx.email, action: "admin.sessions_revoked", ip: ip ?? undefined });
 }
 
 export async function changePassword(
   env: Env,
   ctx: AdminContext,
   input: { currentPassword: string; newPassword: string },
+  ip: string | null = null,
 ) {
   const admin = await getAdminById(env.DB, ctx.adminId);
   if (!admin) throw GatewayError.unauthorized();
@@ -195,5 +203,5 @@ export async function changePassword(
   }
   await updateAdminPassword(env.DB, ctx.adminId, await hashPassword(input.newPassword));
   await revokeAllSessions(env.DB, ctx.adminId);
-  await recordAudit(env.DB, { actor: ctx.email, action: "admin.password_changed" });
+  await recordAudit(env.DB, { actor: ctx.email, action: "admin.password_changed", ip: ip ?? undefined });
 }
